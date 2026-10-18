@@ -110,10 +110,20 @@ async function runHealthCheck(manual) {
   }
 }
 
+// 悬浮底栏：开关强制启用；或窗口宽度达到阈值时，普通底栏自动切换为悬浮底栏
+const NAV_FLOATING_MIN_WIDTH = 720;
+function shouldUseFloatingNav() {
+  return !!settings.floatingNav || window.innerWidth >= NAV_FLOATING_MIN_WIDTH;
+}
+function updateNavLayout() {
+  document.body.classList.toggle('floating-nav', shouldUseFloatingNav());
+  updateNavBlob(false);
+}
+
 function applyAppearance() {
   const style = settings.titleBarStyle === 'mac' ? 'mac' : 'windows';
   document.body.classList.toggle('titlebar-mac', style === 'mac');
-  document.body.classList.toggle('floating-nav', !!settings.floatingNav);
+  updateNavLayout();
   const radio = document.querySelector(`input[name="titleBarStyle"][value="${style}"]`);
   if (radio) radio.checked = true;
 }
@@ -179,6 +189,14 @@ function init() {
   loadEEWHistory();
   loadEQHistory();
   setupEventListeners();
+  window.addEventListener('resize', updateNavLayout);
+  if ('ResizeObserver' in window) {
+    const navBar = document.querySelector('.nav-bar');
+    if (navBar) new ResizeObserver(() => updateNavBlob(false)).observe(navBar);
+  }
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(() => updateNavBlob(false));
+  }
   runHealthCheck(true);
   setInterval(() => runHealthCheck(false), 120000);
   maybeStartOnboarding();
@@ -373,6 +391,37 @@ function setupEventListeners() {
   bindLiveSettings();
 }
 
+// 悬浮底栏“流体”高亮：滑块跟随当前标签移动，切换时带果冻挤压回弹
+const navBlobPos = { x: NaN, w: NaN };
+function updateNavBlob(animate) {
+  const bar = document.querySelector('.nav-bar');
+  const blob = document.getElementById('navBlob');
+  if (!bar || !blob) return;
+  const item = bar.querySelector('.nav-item.active');
+  if (!item) return;
+
+  const barRect = bar.getBoundingClientRect();
+  const itemRect = item.getBoundingClientRect();
+  const x = itemRect.left - barRect.left - bar.clientLeft;
+  const y = itemRect.top - barRect.top - bar.clientTop;
+  const moved = Math.abs(x - navBlobPos.x) > 0.5 || Math.abs(itemRect.width - navBlobPos.w) > 0.5;
+
+  if (!animate) blob.classList.add('no-anim');
+  blob.style.width = itemRect.width + 'px';
+  blob.style.height = itemRect.height + 'px';
+  blob.style.translate = `${x}px ${y}px`;
+  if (!animate) requestAnimationFrame(() => blob.classList.remove('no-anim'));
+
+  navBlobPos.x = x;
+  navBlobPos.w = itemRect.width;
+
+  if (animate && moved) {
+    blob.classList.remove('jelly');
+    void blob.offsetWidth; // 强制重排以重启动画
+    blob.classList.add('jelly');
+  }
+}
+
 function switchPage(pageId) {
   previousPage = currentPage;
   currentPage = pageId;
@@ -391,6 +440,7 @@ function switchPage(pageId) {
   if (navItems[navMap[pageId]]) {
     navItems[navMap[pageId]].classList.add('active');
   }
+  updateNavBlob(document.body.classList.contains('floating-nav'));
 
   if (pageId === 'eew') {
     loadEEWHistory();
@@ -631,6 +681,7 @@ function goBack() {
   if (navItems[navMap[currentPage]]) {
     navItems[navMap[currentPage]].classList.add('active');
   }
+  updateNavBlob(document.body.classList.contains('floating-nav'));
 }
 
 function getTimeInSeconds(timeStr) {
@@ -881,7 +932,7 @@ function toggleSwitch(id) {
   persistSetting({ [id]: isActive });
 
   if (id === 'floatingNav') {
-    document.body.classList.toggle('floating-nav', isActive);
+    updateNavLayout();
   } else if (id === 'mapPageNotice') {
     updateMapSovereigntyNotice();
   } else if (['mapEnabled', 'mapPageEnabled', 'mapDetailEnabled', 'mapAlertEnabled'].includes(id)) {
