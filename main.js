@@ -14,7 +14,16 @@ const { SoundManager } = require('./src/sound');
 const { SettingsManager } = require('./src/settings');
 const { loadLanguage, t, getCurrentLang, getTranslations } = require('./src/i18n');
 
-const UNINSTALL_MODE = process.argv.includes('--uninstall');
+const isMac = process.platform === 'darwin';
+const isWindows = process.platform === 'win32';
+const APP_ICON_ICO = path.join(__dirname, 'Media', 'LaQuake.ico');
+const APP_ICON_PNG = path.join(__dirname, 'Media', 'LaQuake.png');
+
+// Windows 任务栏与通知需要 AppUserModelID 才能正确归组到应用
+if (isWindows) app.setAppUserModelId('com.laquake.app');
+
+// 卸载器是 Windows 专用组件（注册表/快捷方式清理），macOS 不进入该分支
+const UNINSTALL_MODE = isWindows && process.argv.includes('--uninstall');
 if (UNINSTALL_MODE) {
   require('./uninstaller/uninstall-main').run();
 }
@@ -67,6 +76,8 @@ if (!UNINSTALL_MODE) {
     app.on('second-instance', () => {
       if (mainWindow) {
         try {
+          // macOS 下窗口可能被隐藏，需先激活应用再聚焦窗口
+          if (isMac) app.focus({ steal: true });
           if (mainWindow.isMinimized()) mainWindow.restore();
           if (!mainWindow.isVisible()) mainWindow.show();
           mainWindow.setAlwaysOnTop(true);
@@ -220,6 +231,33 @@ function restoreFromLAFile() {
   }
 }
 
+function getWindowIcon() {
+  // Windows 用 .ico 保留多尺寸；macOS/Linux 用 PNG，.ico 在非 Windows 下渲染效果差
+  return isWindows ? APP_ICON_ICO : APP_ICON_PNG;
+}
+
+function getTrayIcon() {
+  const icon = nativeImage.createFromPath(isWindows ? APP_ICON_ICO : APP_ICON_PNG);
+  if (isMac && !icon.isEmpty()) {
+    // macOS 菜单栏图标以 18px 渲染，直接使用大图会被裁切或模糊
+    return icon.resize({ width: 18, height: 18 });
+  }
+  return icon;
+}
+
+function setupApplicationMenu() {
+  if (!isMac) {
+    Menu.setApplicationMenu(null);
+    return;
+  }
+  // macOS 必须保留应用菜单，否则 Cmd+Q / Cmd+C / Cmd+V 等系统快捷键全部失效
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    { role: 'appMenu' },
+    { role: 'editMenu' },
+    { role: 'windowMenu' }
+  ]));
+}
+
 function createWindow() {
   const { width, height } = settings.get('windowSize', { width: 800, height: 600 });
   
@@ -228,7 +266,7 @@ function createWindow() {
     height: height,
     minWidth: 600,
     minHeight: 460,
-    icon: path.join(__dirname, 'Media', 'LaQuake.ico'),
+    icon: getWindowIcon(),
     frame: false,
     title: 'LaQuake',
     show: false,
@@ -276,16 +314,18 @@ function createWindow() {
     } catch (logError) {}
   });
 
-  Menu.setApplicationMenu(null);
-
   mainWindow.loadFile('index.html');
 
   mainWindow.webContents.on('before-input-event', (event, input) => {
-    if (input.control && input.shift && input.key.toLowerCase() === 'i') {
+    // macOS 习惯 Cmd+Option+I；Windows/Linux 用 Ctrl+Shift+I 或 F12
+    const devToolsCombo = isMac
+      ? (input.meta && input.alt && input.key.toLowerCase() === 'i')
+      : (input.control && input.shift && input.key.toLowerCase() === 'i');
+    if (devToolsCombo) {
       event.preventDefault();
       mainWindow.webContents.toggleDevTools();
     }
-    if (input.key === 'F12') {
+    if (!isMac && input.key === 'F12') {
       event.preventDefault();
       mainWindow.webContents.toggleDevTools();
     }
@@ -310,10 +350,17 @@ function createWindow() {
   });
 
   mainWindow.on('close', (event) => {
-    if (!isQuitting && settings.get('minimizeToTray', true)) {
+    if (isQuitting) return;
+    // macOS 关闭窗口即隐藏到菜单栏，应用保留在 Dock，Cmd+Q 才真正退出
+    if (isMac) {
       event.preventDefault();
       mainWindow.hide();
-      if (tray) {
+      return;
+    }
+    if (settings.get('minimizeToTray', true)) {
+      event.preventDefault();
+      mainWindow.hide();
+      if (tray && isWindows) {
         tray.displayBalloon({
           title: 'LaQuake',
           content: t('app.tray.minimized')
@@ -331,20 +378,21 @@ function createWindow() {
   createTray();
 }
 
+function showMainWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  // macOS 下窗口显示后还需激活应用，否则可能停留在后台
+  if (isMac) app.focus({ steal: true });
+  mainWindow.show();
+  mainWindow.focus();
+}
+
 function createTray() {
-  const iconPath = path.join(__dirname, 'Media', 'LaQuake.ico');
-  const icon = nativeImage.createFromPath(iconPath);
-  
-  tray = new Tray(icon);
+  tray = new Tray(getTrayIcon());
   
   const contextMenu = Menu.buildFromTemplate([
     {
       label: t('app.tray.show'),
-      click: () => {
-        if (mainWindow) {
-          mainWindow.show();
-        }
-      }
+      click: showMainWindow
     },
     {
       label: t('app.tray.quit'),
@@ -358,11 +406,8 @@ function createTray() {
   tray.setToolTip(t('app.tray'));
   tray.setContextMenu(contextMenu);
   
-  tray.on('click', () => {
-    if (mainWindow) {
-      mainWindow.show();
-    }
-  });
+  // macOS 点击菜单栏图标会直接弹出菜单，避免同时抢焦点显示主窗口
+  if (!isMac) tray.on('click', showMainWindow);
 }
 
 function cleanup() {
@@ -871,6 +916,10 @@ function createAlertWindow() {
   });
 
   alertWindow.setAlwaysOnTop(true, 'screen-saver');
+  // macOS 全屏/多桌面场景下也要弹出预警窗口
+  if (isMac) {
+    alertWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  }
   alertWindow.loadFile('alert.html');
 
   alertWindow.once('ready-to-show', () => {
@@ -1080,11 +1129,7 @@ ipcMain.on('saveSettings', (event, newSettings) => {
         const contextMenu = Menu.buildFromTemplate([
           {
             label: t('app.tray.show'),
-            click: () => {
-              if (mainWindow) {
-                mainWindow.show();
-              }
-            }
+            click: showMainWindow
           },
           {
             label: t('app.tray.quit'),
@@ -1494,10 +1539,13 @@ ipcMain.handle('sendTestPush', async () => {
 });
 
 ipcMain.on('searchEarthquake', (event, keyword) => {
-  const { exec } = require('child_process');
-  const { shell } = require('electron');
-  
-  exec('ping -n 1 twitter.com', (error) => {
+  const { execFile } = require('child_process');
+  // Windows 与 macOS/Linux 的 ping 参数不同：仅用于连通性判断，不解析输出
+  const pingArgs = isWindows
+    ? ['-n', '1', 'twitter.com']
+    : ['-c', '1', 'twitter.com'];
+
+  execFile('ping', pingArgs, { timeout: 6000, windowsHide: true }, (error) => {
     let url;
     if (!error) {
       url = `https://www.google.com/search?q=${encodeURIComponent(keyword)}`;
@@ -1703,7 +1751,16 @@ function getStartupExecutablePath() {
 }
 
 function isAutoStartEnabled() {
-  if (process.platform !== 'win32') return false;
+  // macOS 使用系统“登录项”，状态由系统维护（可能需要用户在系统设置中批准）
+  if (isMac) {
+    try {
+      const info = app.getLoginItemSettings();
+      return info.openAtLogin === true || info.status === 'enabled' || info.status === 'requires-approval';
+    } catch (error) {
+      return false;
+    }
+  }
+  if (!isWindows) return false;
   try {
     const { execFileSync } = require('child_process');
     const output = execFileSync('reg', ['query', AUTO_START_REG_PATH, '/v', AUTO_START_REG_KEY], {
@@ -1717,8 +1774,19 @@ function isAutoStartEnabled() {
   }
 }
 
-function setAutoStartRegistry(enable) {
-  if (process.platform !== 'win32') return false;
+function setAutoStartEnabled(enable) {
+  if (isMac) {
+    try {
+      app.setLoginItemSettings({ openAtLogin: !!enable, openAsHidden: false });
+      return isAutoStartEnabled();
+    } catch (error) {
+      try {
+        fs.appendFileSync(errorLogPath, `${new Date().toISOString()} setAutoStart (macOS) error: ${error.stack}\n`);
+      } catch (logError) {}
+      return false;
+    }
+  }
+  if (!isWindows) return false;
   const { execFileSync } = require('child_process');
   try {
     if (enable) {
@@ -1743,14 +1811,13 @@ function setAutoStartRegistry(enable) {
   }
 }
 
-// 启动时按设置同步注册表：修正旧版本写入的临时路径，并清理失效的自启项
+// 启动时按设置同步自启项：修正旧版本写入的临时路径，并清理失效的自启项
 function syncAutoStart(enabled) {
-  if (process.platform !== 'win32') return;
   try {
     if (enabled) {
-      setAutoStartRegistry(true);
+      setAutoStartEnabled(true);
     } else if (isAutoStartEnabled()) {
-      setAutoStartRegistry(false);
+      setAutoStartEnabled(false);
     }
   } catch (error) {
     try {
@@ -1760,7 +1827,7 @@ function syncAutoStart(enabled) {
 }
 
 ipcMain.on('setAutoStart', (event, enable) => {
-  event.returnValue = setAutoStartRegistry(!!enable);
+  event.returnValue = setAutoStartEnabled(!!enable);
 });
 
 ipcMain.on('checkAutoStart', (event) => {
@@ -1877,6 +1944,13 @@ async function applyAutoLocateOnStartup() {
 
 app.whenReady().then(() => {
   if (UNINSTALL_MODE) return;
+  setupApplicationMenu();
+  // 开发模式下 Dock 图标默认是 Electron，macOS 需手动换成应用图标（打包后由 icns 接管）
+  if (isMac && app.dock && !app.isPackaged) {
+    try {
+      app.dock.setIcon(APP_ICON_PNG);
+    } catch (error) {}
+  }
   try {
     store.init();
     const currentSettings = settings.load();
@@ -1922,8 +1996,11 @@ app.whenReady().then(() => {
   }
 
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
+    // macOS 点击 Dock 图标：窗口还在但被隐藏时直接显示，而不是新建窗口
+    if (!mainWindow || mainWindow.isDestroyed()) {
       createWindow();
+    } else {
+      showMainWindow();
     }
   });
 });

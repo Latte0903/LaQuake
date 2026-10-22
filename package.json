@@ -8,6 +8,7 @@
     "build:app": "electron-builder --win --x64 --dir",
     "build:installer": "node installer/build.js",
     "build": "npm run build:installer",
+    "build:mac": "electron-builder --mac",
     "build:linux": "electron-builder --linux AppImage"
   },
   "keywords": [
@@ -37,10 +38,42 @@
       "icon": "Media/LaQuake.ico",
       "asar": true
     },
+    "mac": {
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "icon": "Media/LaQuake.png",
+      "category": "public.app-category.utilities",
+      "artifactName": "LaQuake-${version}-${arch}.${ext}",
+      "asar": true
+    },
     "linux": {
       "target": "AppImage",
       "icon": "Media/LaQuake.png",
       "asar": true
+    },
+    "dmg": {
+      "title": "LaQuake ${version}",
+      "background": "Media/dmg-background.png",
+      "iconSize": 100,
+      "window": {
+        "width": 660,
+        "height": 400
+      },
+      "contents": [
+        {
+          "x": 160,
+          "y": 190,
+          "type": "file"
+        },
+        {
+          "x": 500,
+          "y": 190,
+          "type": "link",
+          "path": "/Applications"
+        }
+      ]
     },
     "files": [
       "main.js",

@@ -47,7 +47,8 @@ class SettingsManager {
       soundEnabled: true,
       enableLogging: false,
       minimizeToTray: true,
-      titleBarStyle: 'windows',
+      // 默认窗口按钮样式跟随平台：macOS 红绿灯，Windows/Linux 窗口按钮
+      titleBarStyle: process.platform === 'darwin' ? 'mac' : 'windows',
       floatingNav: false,
       // 首次安装完成后的交互式引导是否已完成（false 时下次启动若网络正常会再次引导）
       onboardingDone: false,

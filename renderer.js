@@ -121,7 +121,9 @@ function updateNavLayout() {
 }
 
 function applyAppearance() {
-  const style = settings.titleBarStyle === 'mac' ? 'mac' : 'windows';
+  // 未设置时按当前系统给出默认值：macOS 用红绿灯，Windows/Linux 用窗口按钮
+  const platformDefault = window.electronAPI.platform === 'darwin' ? 'mac' : 'windows';
+  const style = settings.titleBarStyle || platformDefault;
   document.body.classList.toggle('titlebar-mac', style === 'mac');
   updateNavLayout();
   const radio = document.querySelector(`input[name="titleBarStyle"][value="${style}"]`);
