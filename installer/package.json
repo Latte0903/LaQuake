@@ -1,6 +1,6 @@
 {
   "name": "laquake-installer",
-  "version": "27.0.0",
+  "version": "27.1.0",
   "description": "LaQuake 安装向导",
   "main": "main.js",
   "scripts": {

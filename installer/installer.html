@@ -550,7 +550,7 @@
 
         <section class="page" data-page="geo">
           <div class="page-head">
-            <div class="page-title" data-i18n="settings.geo">地理位置与计算参数</div>
+            <div class="page-title" data-i18n="settings.geo">地理位置设置</div>
             <div class="page-desc" data-i18n="installer.geo.desc">地理位置用于计算震中距、本地预估烈度与横波到达时间</div>
           </div>
           <div class="row">
@@ -567,18 +567,6 @@
           <div class="row">
             <span class="row-label" data-i18n="settings.userLongitude">所在地经度</span>
             <input type="number" class="field" id="inLon" min="-180" max="180" step="0.01">
-          </div>
-          <div class="row">
-            <span class="row-label" data-i18n="settings.pWaveSpeed">纵波速度(km/s)</span>
-            <input type="number" class="field" id="inPWave" min="1" max="20" step="0.1">
-          </div>
-          <div class="row">
-            <span class="row-label" data-i18n="settings.sWaveSpeed">横波速度(km/s)</span>
-            <input type="number" class="field" id="inSWave" min="1" max="20" step="0.1">
-          </div>
-          <div class="row">
-            <span class="row-label" data-i18n="settings.earthRadius">地球平均半径(km)</span>
-            <input type="number" class="field" id="inEarthR" min="6000" max="7000">
           </div>
           <div class="locate-status" id="locateStatus"></div>
         </section>
@@ -672,6 +660,7 @@
               <button type="button" class="var-chip" onclick="insertVar('{TIME}')">{TIME}</button>
               <button type="button" class="var-chip" onclick="insertVar('{YHCD}')">{YHCD}</button>
               <button type="button" class="var-chip" onclick="insertVar('{BXJY}')">{BXJY}</button>
+              <button type="button" class="var-chip" onclick="insertVar('{LY}')">{LY}</button>
             </div>
           </div>
         </section>

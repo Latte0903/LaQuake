@@ -15,24 +15,62 @@ const isValidCoord = value => value !== null && value !== undefined && value !==
 const inBox = (lat, lon, minLat, maxLat, minLon, maxLon) =>
   lat >= minLat && lat <= maxLat && lon >= minLon && lon <= maxLon;
 
+const inBoxes = (lat, lon, boxes) =>
+  boxes.some(box => inBox(lat, lon, box[0], box[1], box[2], box[3]));
+
+// 中国大陆主体分块近似：刻意按区域拆成多个小框，避免旧版“一个超大矩形减几个框”
+// 把日本、朝鲜半岛、蒙古、俄罗斯远东等一并算进中国。
+// 纬度下限/上限、经度下限/上限：minLat, maxLat, minLon, maxLon
+const CN_MAINLAND_BOXES = [
+  [18.0, 20.5, 108.0, 111.5], // 海南
+  [20.0, 27.5, 97.0, 120.5], // 华南（含福建沿海）
+  [27.5, 35.0, 98.0, 123.0], // 华中、华东
+  [35.0, 42.5, 103.0, 125.0], // 华北、东北南部
+  [42.5, 48.5, 115.0, 135.0], // 东北
+  [35.0, 49.5, 73.0, 103.0], // 新疆
+  [27.5, 35.0, 78.0, 98.0] // 西藏
+];
+
+// 台湾本岛（含近岸）：使用气象厅震度体系（CWA），不并入大陆 CSIS 判定。
+// 纬度上界 25.35 是为了让平潭（25.5N/119.78E）留在福建一侧。
+const TAIWAN_BOXES = [[21.8, 25.35, 119.9, 122.1]];
+
+// 日本列岛及琉球：使用气象厅震度体系。
+// 主框覆盖九州—四国—本州（含广岛 34.4N/132.5E），与朝鲜半岛（<129E）分离。
+const JAPAN_BOXES = [
+  [30.8, 41.6, 129.0, 142.0], // 九州、四国、本州
+  [41.6, 45.6, 139.5, 145.9], // 北海道
+  [24.0, 30.8, 122.0, 131.0] // 琉球列岛
+];
+
 const isMainlandChina = (lat, lon) => {
   lat = Number(lat);
   lon = Number(lon);
   if (isNaN(lat) || isNaN(lon)) return false;
-  if (!inBox(lat, lon, 18.0, 53.6, 73.0, 135.0)) return false;
-  if (inBox(lat, lon, 21.5, 25.6, 119.5, 122.6)) return false;
-  if (inBox(lat, lon, 32.5, 39.0, 124.3, 130.8)) return false;
-  if (inBox(lat, lon, 30.0, 32.6, 129.0, 146.0)) return false;
-  if (inBox(lat, lon, 24.0, 30.0, 125.5, 135.0)) return false;
+  if (!inBoxes(lat, lon, CN_MAINLAND_BOXES)) return false;
+  // 台湾本岛按震度体系处理；日本框与大陆框本无重叠，保留判断以防未来调整框体
+  if (inBoxes(lat, lon, TAIWAN_BOXES) || inBoxes(lat, lon, JAPAN_BOXES)) return false;
   return true;
 };
 
+const isJapanRegion = (lat, lon) => {
+  lat = Number(lat);
+  lon = Number(lon);
+  if (isNaN(lat) || isNaN(lon)) return false;
+  return inBoxes(lat, lon, JAPAN_BOXES) || inBoxes(lat, lon, TAIWAN_BOXES);
+};
+
+// 烈度体系由“发布机构”决定：同一坐标由不同机构发布，其 MaxIntensity/震度字段
+// 的量纲也不同（CENC/SC/FJ/CQ 为中国烈度，JMA/CWA 为计测震度）。
+// 因此数据源优先，地理多边形只在数据源未知时作为兜底。
 const classifyRegion = (source, lat, lon) => {
+  if (isCnSource(source)) return REGION_CN;
+  if (isJpSource(source)) return REGION_JP;
   if (isValidCoord(lat) && isValidCoord(lon)) {
     if (isMainlandChina(lat, lon)) return REGION_CN;
-    return isJpSource(source) ? REGION_JP : REGION_OTHER;
+    if (isJapanRegion(lat, lon)) return REGION_JP;
   }
-  return isJpSource(source) ? REGION_JP : REGION_CN;
+  return REGION_OTHER;
 };
 
 const calcLineDistance = (depth, surfaceDistance) => {
@@ -144,6 +182,27 @@ const parseShindo = value => {
 
 const round1 = value => Math.round(value * 10) / 10;
 
+// 两套烈度体系的量纲和数值范围完全不同（CSIS 0–12 / JMA 震度 0–7），
+// 下游的阈值、文案、单位必须按 region 分流，不能直接共用一套数字。
+const getIntensityScaleInfo = region =>
+  region === REGION_JP
+    ? { label: '震度', unit: '' }
+    : { label: '烈度', unit: '度' };
+
+// 数值展示：JMA 显示震度阶级（5弱/5強/6弱…），CSIS 显示一位小数
+const formatIntensityValue = (region, value) => {
+  if (!isKnownIntensity(value)) return '未知';
+  const num = Number(value);
+  if (region === REGION_JP) return getShindoFromInstShindo(num, false);
+  return Number.isInteger(num) ? String(num) : num.toFixed(1);
+};
+
+// 红色紧急窗口阈值：CSIS 6 以上；JMA 6弱（5.75）以上
+const isCriticalIntensity = (region, value) => {
+  if (!isKnownIntensity(value)) return false;
+  return region === REGION_JP ? Number(value) >= 5.75 : Number(value) >= 6;
+};
+
 const getEventMagnitude = event => {
   const value = event.Magnitude ?? event.Magunitude ?? event.magnitude;
   const num = parseFloat(value);
@@ -173,23 +232,44 @@ const getOfficialCnIntensity = event => {
   return isNaN(num) || num <= 0 ? null : num;
 };
 
-const getOfficialJpIntensity = event =>
-  parseShindo(event.MaxIntensity ?? event.max_intensity ?? event.shindo);
+// 官方震度优先：先取事件级最大震度，其次取 WarnArea 中各地区 Shindo1 的最大值。
+// 日本气象厅 EEW 常有 MaxIntensity 缺失、仅在 WarnArea 内逐地区给出震度的情况。
+const getWarnAreaShindo = event => {
+  const areas = event.WarnArea ?? event.warnArea ?? event.warn_area;
+  if (!Array.isArray(areas) || areas.length === 0) return null;
+  let max = null;
+  for (const area of areas) {
+    if (!area) continue;
+    const value = parseShindo(area.Shindo1 ?? area.shindo1 ?? area.Shindo2 ?? area.shindo2);
+    if (value === null) continue;
+    if (max === null || value > max) max = value;
+  }
+  return max;
+};
 
+const getOfficialJpIntensity = event => {
+  const direct = parseShindo(event.MaxIntensity ?? event.max_intensity ?? event.shindo);
+  if (direct !== null) return direct;
+  return getWarnAreaShindo(event);
+};
+
+const isKnownIntensity = value =>
+  value !== null && value !== undefined && value !== '' && !isNaN(Number(value));
+
+// 本地烈度：null 表示“无法判定”（数据源体系未知/坐标或震级缺失），
+// 与“确定无感”（数值 0）区分。调用方必须把 null 排除在预警阈值之外。
 const estimateLocalIntensity = (region, magnitude, depth, distance) => {
-  if (magnitude === null || magnitude === undefined || isNaN(magnitude)) return 0;
-  if (distance === null || distance === undefined || isNaN(distance)) return 0;
+  if (!isKnownIntensity(magnitude) || !isKnownIntensity(distance)) return null;
+  if (region !== REGION_JP && region !== REGION_CN) return null;
   let value;
   if (region === REGION_JP) {
     const shindo = calcJmaShindo(magnitude, depth, distance, 1);
-    if (shindo === null) return 0;
+    if (shindo === null || isNaN(shindo)) return null;
     value = Math.max(shindo, 0);
-  } else if (region === REGION_CN) {
-    value = Math.max(calcCsis(magnitude, depth, distance), 0);
   } else {
-    return 0;
+    value = Math.max(calcCsis(magnitude, depth, distance), 0);
   }
-  return round1(value);
+  return isNaN(value) ? null : round1(value);
 };
 
 const estimateEpicenterIntensity = (region, magnitude, depth) => {
@@ -205,18 +285,34 @@ const estimateEpicenterIntensity = (region, magnitude, depth) => {
   return null;
 };
 
-const getShakeDegree = intensity => {
-  const value = Number(intensity) || 0;
-  if (value >= 9) return '严重破坏性地震 请立即避险';
-  if (value >= 6) return '有破坏性紧急避险';
-  if (value >= 3) return '强烈摇晃注意避险';
-  return '无感请勿惊慌';
+const getShakeDegree = (intensity, region = REGION_CN) => {
+  if (!isKnownIntensity(intensity)) return '本地烈度暂无法评估';
+  const value = Number(intensity);
+  if (region === REGION_JP) {
+    // JMA 震度：0–2 有感 / 3–4 明显摇晃 / 5弱–5強 强烈 / 6弱–6強 破坏性 / 7 严重破坏
+    if (value < 2.5) return '可能有感 请勿惊慌';
+    if (value < 4.75) return '可能有明显摇晃 请勿惊慌';
+    if (value < 5.75) return '可能有强烈摇晃 请立即避险';
+    if (value < 6.5) return '可能有破坏性 请立即避险';
+    return '严重破坏性地震动 请立即避险';
+  }
+  // CSIS：0–2.9 有感 / 3–4.5 明显摇晃 / 4.6–5.9 强烈 / 6–7.9 破坏性 / 8–12 严重破坏
+  if (value < 3) return '可能有感 请勿惊慌';
+  if (value < 4.6) return '可能有明显摇晃 请勿惊慌';
+  if (value < 6) return '可能有强烈摇晃 请立即避险';
+  if (value < 8) return '可能有破坏性 请立即避险';
+  return '严重破坏性地震动 请立即避险';
 };
 
-const getAvoidanceAdvice = intensity => {
-  const value = Number(intensity) || 0;
-  if (value >= 3) return '伏地遮挡手抓牢';
-  return '无需避险';
+const getAvoidanceAdvice = (intensity, region = REGION_CN) => {
+  if (!isKnownIntensity(intensity)) return '关注后续官方信息';
+  const value = Number(intensity);
+  if (region === REGION_JP) {
+    return value >= 4.75 ? '伏地，遮挡，手抓牢' : '无需避险';
+  }
+  if (value >= 4.6) return '伏地，遮挡，手抓牢';
+  if (value < 3) return '无需避险';
+  return '';
 };
 
 module.exports = {
@@ -227,8 +323,10 @@ module.exports = {
   isCnSource,
   isJpSource,
   isMainlandChina,
+  isJapanRegion,
   classifyRegion,
   isValidCoord,
+  isKnownIntensity,
   calcLineDistance,
   calcCsis,
   calcCsisLevel,
@@ -240,8 +338,12 @@ module.exports = {
   getEventLatLon,
   getOfficialCnIntensity,
   getOfficialJpIntensity,
+  getWarnAreaShindo,
   estimateLocalIntensity,
   estimateEpicenterIntensity,
+  getIntensityScaleInfo,
+  formatIntensityValue,
+  isCriticalIntensity,
   getShakeDegree,
   getAvoidanceAdvice
 };

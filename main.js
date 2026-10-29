@@ -12,6 +12,7 @@ const { GeoCalculator } = require('./src/geo');
 const intensityLib = require('./src/intensity');
 const { SoundManager } = require('./src/sound');
 const { SettingsManager } = require('./src/settings');
+const updater = require('./src/updater');
 const { loadLanguage, t, getCurrentLang, getTranslations } = require('./src/i18n');
 
 const isMac = process.platform === 'darwin';
@@ -86,6 +87,8 @@ if (!UNINSTALL_MODE) {
           setTimeout(() => {
             if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setAlwaysOnTop(false);
           }, 800);
+          // 再次启动实例时也检查一次更新（单实例锁下由现有进程接收）
+          setTimeout(() => { autoCheckForUpdates(); }, 1500);
         } catch (error) {
           try {
             fs.appendFileSync(errorLogPath, `${new Date().toISOString()} second-instance error: ${error.stack}\n`);
@@ -258,6 +261,41 @@ function setupApplicationMenu() {
   ]));
 }
 
+/* ---------------- 更新检查（GitHub Releases） ---------------- */
+
+let updateCheckStarted = false;
+let updateCheckInterval = null;
+
+function isUpdateIgnored(latestTag) {
+  const ignored = String(settings.get('ignoredUpdateVersion', '') || '').trim();
+  if (!ignored || !latestTag) return false;
+  // 只有“最新版本不高于已忽略版本”时才跳过；出现更高版本仍会提醒
+  return updater.compareVersions(updater.parseVersion(latestTag), updater.parseVersion(ignored)) <= 0;
+}
+
+async function autoCheckForUpdates() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const result = await updater.checkForUpdate(app.getVersion());
+  if (result && result.ok) {
+    settings.set('lastUpdateCheck', Date.now());
+    if (result.hasUpdate && !isUpdateIgnored(result.latestTag)) {
+      try {
+        mainWindow.webContents.send('updateAvailable', result);
+      } catch (error) {
+        console.error('Failed to send updateAvailable:', error.message);
+      }
+    }
+  }
+}
+
+// 每次启动检查一次；运行期间每 3 天再检查一次
+function setupUpdateChecker() {
+  if (updateCheckStarted) return;
+  updateCheckStarted = true;
+  setTimeout(autoCheckForUpdates, 6000);
+  updateCheckInterval = setInterval(autoCheckForUpdates, 3 * 24 * 60 * 60 * 1000);
+}
+
 function createWindow() {
   const { width, height } = settings.get('windowSize', { width: 800, height: 600 });
   
@@ -336,6 +374,7 @@ function createWindow() {
       mainWindow.show();
       mainWindow.focus();
     }
+    setupUpdateChecker();
   });
 
   mainWindow.webContents.on('did-fail-load', (event, errorCode, errorDescription) => {
@@ -512,6 +551,81 @@ ipcMain.handle('runHealthCheck', async () => {
   }
 });
 
+// 手动检查更新：忽略“该版本不再提醒”限制，用户主动点击时始终展示结果
+ipcMain.handle('checkForUpdate', async () => {
+  const result = await updater.checkForUpdate(app.getVersion());
+  if (result && result.ok) settings.set('lastUpdateCheck', Date.now());
+  return result;
+});
+
+// 批量计算市级行政区烈度：城市代表点取行政区中心点（WGS84）
+ipcMain.on('computeCityIntensities', (event, payload = {}) => {
+  try {
+    const magnitude = Number(payload.magnitude);
+    const depth = Number.isFinite(Number(payload.depth)) ? Number(payload.depth) : 10;
+    const lat = Number(payload.lat);
+    const lon = Number(payload.lon);
+    const cities = Array.isArray(payload.cities) ? payload.cities : [];
+    if (!isFinite(magnitude) || !isFinite(lat) || !isFinite(lon)) {
+      event.returnValue = null;
+      return;
+    }
+    const values = {};
+    for (const city of cities) {
+      let distance = Number(city && city.distance);
+      if (!isFinite(distance) || distance < 0) {
+        const clat = Number(city && city.lat);
+        const clon = Number(city && city.lon);
+        if (!isFinite(clat) || !isFinite(clon)) continue;
+        distance = geo.calculateDistance(lat, lon, clat, clon);
+      }
+      const raw = Math.max(intensityLib.calcCsis(magnitude, depth, distance), 0);
+      values[String(city.adcode || '')] = Math.round(raw * 10) / 10;
+    }
+    event.returnValue = values;
+  } catch (error) {
+    console.error('computeCityIntensities failed:', error.message);
+    event.returnValue = null;
+  }
+});
+
+// 台风数据（台风说 API）：网络请求统一走主进程，渲染进程只拿结果
+ipcMain.handle('getTyphoons', async () => {
+  try {
+    return await api.getTyphoons();
+  } catch (error) {
+    console.error('getTyphoons failed:', error.message);
+    return [];
+  }
+});
+
+ipcMain.handle('getTyphoonDetail', async (event, code) => {
+  try {
+    return await api.getTyphoonDetail(code);
+  } catch (error) {
+    console.error('getTyphoonDetail failed:', error.message);
+    return null;
+  }
+});
+
+ipcMain.handle('getTyphoonHistoryYears', async () => {
+  try {
+    return await api.getTyphoonHistoryYears();
+  } catch (error) {
+    console.error('getTyphoonHistoryYears failed:', error.message);
+    return [];
+  }
+});
+
+ipcMain.handle('getTyphoonHistoryYear', async (event, year) => {
+  try {
+    return await api.getTyphoonHistoryYear(year);
+  } catch (error) {
+    console.error('getTyphoonHistoryYear failed:', error.message);
+    return [];
+  }
+});
+
 async function fetchEEWData() {
   const source = settings.get('eewSource', 'cenc');
   const eewCWA = settings.get('eewCWA', false);
@@ -543,12 +657,30 @@ async function fetchEEWData() {
       });
       const latest = firstLoadCandidates[0];
       const ageMs = Date.now() - latest.originMs;
-      // 过期预警（默认超过 2 小时）首轮不弹窗、不推送，避免久未打开后被旧警报惊吓
-      if (Number.isFinite(ageMs) && ageMs <= alertExpireTime) {
-        console.log(`EEW: First load — ${firstLoadCandidates.length} candidate(s), pushing only the latest (age ${Math.round(ageMs / 1000)}s)`);
-        handleEEWAlert(latest.eew, latest.localIntensity, latest.source);
-      } else {
-        console.log(`EEW: First load complete — latest report too old (${Math.round(ageMs / 1000)}s), no alert`);
+      let dispatchedLatest = false;
+      try {
+        // 过期预警（默认超过 2 小时）首轮不弹窗、不推送，避免久未打开后被旧警报惊吓
+        if (Number.isFinite(ageMs) && ageMs <= alertExpireTime) {
+          console.log(`EEW: First load — ${firstLoadCandidates.length} candidate(s), pushing only the latest (age ${Math.round(ageMs / 1000)}s)`);
+          handleEEWAlert(latest.eew, latest.localIntensity, latest.source);
+          dispatchedLatest = true;
+        } else {
+          console.log(`EEW: First load complete — latest report too old (${Math.round(ageMs / 1000)}s), no alert`);
+        }
+      } finally {
+        // 首轮候选统一在派发/判定之后消费：未被选中的旧事件不应在下一轮再次弹窗，
+        // 同时记录基线烈度，避免同一报在后续轮询中被误判为“升级”
+        for (const candidate of firstLoadCandidates) {
+          const state = processedEEW[candidate.eew.EventID];
+          if (!state) continue;
+          state.maxSerial = Math.max(state.maxSerial, candidate.serial || 0);
+          state.lastLocalIntensity = candidate.localIntensity;
+          state.lastEpicenterIntensity = candidate.epicenterIntensity;
+          state.lastMagnitude = candidate.magnitude;
+          if (dispatchedLatest && candidate === latest) {
+            state.lastAlertTime = Date.now();
+          }
+        }
       }
     } else {
       console.log('EEW: First load complete (no report above threshold)');
@@ -594,55 +726,122 @@ async function fetchEEWFromSource(source, count) {
     console.log(`EEW [${source}]: Added to store:`, isNew, 'EventID:', eventId, 'Serial/ReportNum:', serial);
     
     if (!processedEEW[eventId]) {
-      processedEEW[eventId] = { maxSerial: 0, lastAlertTime: 0 };
+      processedEEW[eventId] = {
+        maxSerial: 0,
+        lastAlertTime: 0,
+        lastLocalIntensity: null,
+        lastEpicenterIntensity: null,
+        lastMagnitude: null
+      };
     }
-    
-    if (serial > processedEEW[eventId].maxSerial) {
-      console.log(`EEW [${source}]: New report detected, serial:`, serial, 'prev max:', processedEEW[eventId].maxSerial);
-      processedEEW[eventId].maxSerial = serial;
+    const eventState = processedEEW[eventId];
+    const magnitude = intensityLib.getEventMagnitude(eew);
 
-      // 该事件已被用户关闭：仅入库（上方已 addEEW），不再推送与弹窗
-      if (isEEWDismissed(eventId)) {
-        return;
-      }
+    const isNewSerial = serial > eventState.maxSerial;
+    // 同一事件即使序号未变/回落，只要烈度或震级更高，也必须按“升级”处理，
+    // 不能被冷却时间窗直接丢弃（低估型漏报）
+    const isEscalation = isIntensityEscalation(
+      eventState.lastLocalIntensity, localIntensity,
+      eventState.lastEpicenterIntensity, epicenterIntensity,
+      eventState.lastMagnitude, magnitude
+    );
 
-      const meetsThreshold = localIntensity >= settings.get('minLocalIntensity', 0);
-      if (!isFirstLoad) {
-        if (meetsThreshold) {
-          const nowTime = Date.now();
-          const alertCooldown = 10000;
+    if (!isNewSerial && !isEscalation) return;
 
-          if (nowTime - processedEEW[eventId].lastAlertTime > alertCooldown) {
-            processedEEW[eventId].lastAlertTime = nowTime;
-            handleEEWAlert(eew, localIntensity, source);
-          }
-        }
-      } else if (meetsThreshold) {
-        // 启动首轮（久未打开的积压场景）：先收集候选，整轮结束后仅补发最新且仍在有效期内的一条
-        return { eew, localIntensity, source, originMs: originTime };
-      }
+    console.log(`EEW [${source}]: ${isEscalation ? 'Escalation' : 'New report'} detected, serial:`,
+      serial, 'prev max:', eventState.maxSerial);
+
+    // 该事件已被用户关闭：仅入库（上方已 addEEW），不再推送与弹窗
+    if (isEEWDismissed(eventId)) {
+      eventState.maxSerial = Math.max(eventState.maxSerial, serial);
+      return;
     }
+
+    // 本地烈度无法判定（null）时不参与阈值判断：既不弹窗也不推送
+    const meetsThreshold = intensityLib.isKnownIntensity(localIntensity) &&
+      localIntensity >= settings.get('minLocalIntensity', 0);
+    if (!meetsThreshold) {
+      eventState.maxSerial = Math.max(eventState.maxSerial, serial);
+      return;
+    }
+
+    if (isFirstLoad) {
+      // 启动首轮（久未打开的积压场景）：先收集候选，整轮结束后仅补发最新且仍在有效期内的一条
+      return {
+        eew, localIntensity, epicenterIntensity, magnitude, source,
+        originMs: originTime, serial
+      };
+    }
+
+    const nowTime = Date.now();
+    const alertCooldown = 10000;
+    const windowShowingThisEvent = !!(alertWindow && !alertWindow.isDestroyed() &&
+      alertWindow.isVisible() && currentEEW && currentEEW.EventID === eventId);
+    const inCooldown = nowTime - eventState.lastAlertTime <= alertCooldown;
+
+    // 同一事件的任何新报都原地刷新窗口；只有“升级报”或冷却期已过才重复推送/响铃。
+    // 冷却不再决定窗口是否更新，避免窗口停留在旧的低估值；升级报也永远能穿透冷却。
+    const shouldNotify = isEscalation || !windowShowingThisEvent || !inCooldown;
+
+    eventState.lastLocalIntensity = localIntensity;
+    eventState.lastEpicenterIntensity = epicenterIntensity;
+    eventState.lastMagnitude = magnitude;
+    if (shouldNotify) {
+      eventState.lastAlertTime = nowTime;
+    }
+
+    handleEEWAlert(eew, localIntensity, source, { notify: shouldNotify });
+    // 派发完成后才推进序号：派发异常时下一轮仍可重试，不会被序号提前消费
+    eventState.maxSerial = Math.max(eventState.maxSerial, serial);
   } catch (error) {
     console.error(`Fetch EEW data error [${source}]:`, error);
   }
 }
 
+function getConfiguredEqSources() {
+  const raw = settings.get('eqSources', null);
+  const list = Array.isArray(raw) && raw.length ? raw : [settings.get('eqSource', 'cenc')];
+  const valid = ['cenc', 'jma'];
+  const sources = [...new Set(list.filter((source) => valid.includes(source)))];
+  return sources.length ? sources : ['cenc'];
+}
+
 async function fetchEQData() {
-  const source = settings.get('eqSource', 'cenc');
+  const sources = getConfiguredEqSources();
   const count = settings.get('eqCount', 20);
   
   try {
-    const data = await api.getEQList(source);
+    const lists = await Promise.all(sources.map(async (source) => ({
+      source,
+      list: await api.getEQList(source)
+    })));
+    const items = [];
+    for (const entry of lists) {
+      for (const eq of entry.list || []) {
+        items.push({ eq, source: entry.source });
+      }
+    }
     const userLat = settings.get('userLatitude', 30.67);
     const userLon = settings.get('userLongitude', 104.07);
     
-    if (!data || !data.length) return;
+    if (!items.length) return;
+
+    // 多源合并后按发震时刻倒序
+    items.sort((a, b) => {
+      const timeA = new Date(a.eq.time || a.eq.Time || '').getTime();
+      const timeB = new Date(b.eq.time || b.eq.Time || '').getTime();
+      if (!isNaN(timeA) && !isNaN(timeB) && timeB !== timeA) return timeB - timeA;
+      const numA = parseInt((a.eq.EventID || '').match(/\d+/)?.[0] || '0');
+      const numB = parseInt((b.eq.EventID || '').match(/\d+/)?.[0] || '0');
+      return numB - numA;
+    });
 
     // 首轮积压场景下达阈值的新速报：全部照常入库，但只通知最新一条
     const firstLoadPushes = [];
 
-    for (const eq of data) {
+    for (const { eq, source } of items) {
       const { localIntensity, epicenterIntensity, region, distance } = evaluateEqIntensity(eq, source, userLat, userLon);
+      eq._source = source;
       eq._epicenterIntensity = epicenterIntensity;
       eq._intRegion = region;
       eq._localIntensity = localIntensity;
@@ -650,8 +849,12 @@ async function fetchEQData() {
       const isNew = await store.addEQ(eq, userLat, userLon, localIntensity, epicenterIntensity, region);
 
       if (isNew) {
-        const notifyIntensity = Math.max(localIntensity || 0, epicenterIntensity || 0);
-        if (notifyIntensity >= settings.get('minEQIntensity', 0)) {
+        // 只取已知烈度参与判定；两者都未知则静默入库、不通知
+        const knownIntensities = [localIntensity, epicenterIntensity]
+          .filter(value => intensityLib.isKnownIntensity(value));
+        const notifyIntensity = knownIntensities.length > 0 ? Math.max(...knownIntensities) : null;
+        if (intensityLib.isKnownIntensity(notifyIntensity) &&
+            notifyIntensity >= settings.get('minEQIntensity', 0)) {
           if (isEQFirstLoad) {
             firstLoadPushes.push({ eq, localIntensity, distance });
           } else {
@@ -693,7 +896,21 @@ const DEFAULT_BARK_ENDPOINT = 'https://api.day.app/push';
 const DEFAULT_PUSH_JSON = '{\n  "device_key": "你的Key「可在BarkAPP获取」",\n  "title": "LaQuake",\n  "body": "地震速报：{FZSK}{ZZMC}发生{ZHENJI}级地震，震中距您{ZZJ}km。",\n  "level": "timeSensitive",\n  "sound": "minuet",\n  "volume": 10\n}';
 // 速报默认模板（与预警默认一致的精简文案）
 const DEFAULT_EQ_PUSH_JSON = '{\n  "device_key": "你的Key「可在BarkAPP获取」",\n  "title": "LaQuake",\n  "body": "地震速报：{FZSK}{ZZMC}发生{ZHENJI}级地震，震中距您{ZZJ}km。",\n  "level": "timeSensitive",\n  "sound": "minuet",\n  "volume": 10\n}';
-const PUSH_VAR_KEYS = ['TITLE', 'BODY', 'FZSK', 'ZZMC', 'ZHENJI', 'LIEDU', 'YGLD', 'ZZJ', 'TIME', 'YHCD', 'BXJY'];
+const PUSH_VAR_KEYS = ['TITLE', 'BODY', 'FZSK', 'ZZMC', 'ZHENJI', 'LIEDU', 'YGLD', 'ZZJ', 'TIME', 'YHCD', 'BXJY', 'LY'];
+
+const PUSH_SOURCE_NAMES = {
+  jma: '日本气象厅',
+  cwa: '台湾中央气象署',
+  cenc: '中国地震预警网',
+  sc: '四川省地震局',
+  fj: '福建省地震局',
+  cq: '重庆市地震局'
+};
+
+function getPushSourceName(source, region) {
+  if (PUSH_SOURCE_NAMES[source]) return PUSH_SOURCE_NAMES[source];
+  return region === intensityLib.REGION_JP ? '日本气象厅' : '中国地震预警网';
+}
 
 function buildSimpleBarkPayload(vars) {
   return applyVarsToObject({
@@ -706,12 +923,6 @@ function buildSimpleBarkPayload(vars) {
   }, vars);
 }
 
-function formatIntensityText(value) {
-  if (value === null || value === undefined || isNaN(Number(value))) return '未知';
-  const num = Number(value);
-  return Number.isInteger(num) ? String(num) : num.toFixed(1);
-}
-
 function buildEewPushVars(eew, localIntensity, distance) {
   // 推送中的“横波将于 X 秒后到达”同样要扣除发震至今已经过去的时间
   const wave = computeSWaveArrival(eew, distance, eew._source || 'cenc');
@@ -719,32 +930,52 @@ function buildEewPushVars(eew, localIntensity, distance) {
     ? wave.sWaveSeconds
     : Math.max(0, Math.floor(distance / settings.get('sWaveSpeed', 4)));
 
+  // 烈度体系由数据源/区域决定：CSIS 与 JMA 震度的单位、格式、阈值都不同
+  const region = eew._intRegion || (intensityLib.isJpSource(eew._source) ? intensityLib.REGION_JP : intensityLib.REGION_CN);
+  const scale = intensityLib.getIntensityScaleInfo(region);
+  const ly = getPushSourceName(eew._source, region);
+
   const fzsk = eew.OriginTime || '';
   const zzmc = eew.HypoCenter || eew.Hypocenter || eew.hypocenter || t('label.unknown');
   const zhenji = eew.Magnitude || eew.Magunitude || eew.magnitude || '0';
-  const liedu = formatIntensityText(eew._epicenterIntensity);
-  const ygld = formatIntensityText(localIntensity);
+  const liedu = intensityLib.formatIntensityValue(region, eew._epicenterIntensity);
+  const hasLocal = intensityLib.isKnownIntensity(localIntensity);
+  const ygld = hasLocal ? intensityLib.formatIntensityValue(region, localIntensity) : '未知';
   const zzj = distance.toFixed(1);
-  const yhcd = intensityLib.getShakeDegree(localIntensity);
-  const bxjy = intensityLib.getAvoidanceAdvice(localIntensity);
-  const body = `紧急地震预警！${fzsk}${zzmc}发生${zhenji}级地震。预估本地烈度${ygld}度，横波将于${time}秒后到达。预估有${yhcd}，请遵循${bxjy}.来自中国地震预警网。`;
+  const yhcd = intensityLib.getShakeDegree(localIntensity, region);
+  const bxjy = intensityLib.getAvoidanceAdvice(localIntensity, region);
+  const adviceText = bxjy ? `${yhcd}，${bxjy}` : yhcd;
+  // 本地烈度未知时不能写成“烈度 0 度/无感”，改为说明暂无法评估
+  const localPart = hasLocal
+    ? `预估本地${scale.label}${ygld}${scale.unit}，横波将于${time}秒后到达。${adviceText}。`
+    : `本地${scale.label}暂无法评估，横波将于${time}秒后到达，请关注官方后续信息。`;
+  const body = `紧急地震预警！${fzsk}${zzmc}发生${zhenji}级地震。${localPart}来自${ly}。`;
 
-  return { TITLE: PUSH_TITLE, BODY: body, FZSK: fzsk, ZZMC: zzm, ZHENJI: zhenji, LIEDU: liedu, YGLD: ygld, ZZJ: zzj, TIME: String(time), YHCD: yhcd, BXJY: bxjy };
+  return { TITLE: PUSH_TITLE, BODY: body, FZSK: fzsk, ZZMC: zzm, ZHENJI: zhenji, LIEDU: liedu, YGLD: ygld, ZZJ: zzj, TIME: String(time), YHCD: yhcd, BXJY: bxjy, LY: ly };
 }
 
 function buildEqPushVars(eq, localIntensity, distance) {
+  const region = eq._intRegion || (intensityLib.isJpSource(eq._source) ? intensityLib.REGION_JP : intensityLib.REGION_CN);
+  const scale = intensityLib.getIntensityScaleInfo(region);
+  const ly = getPushSourceName(eq._source, region);
+
   const fzsk = eq.time || eq.Time || '';
   const zzmc = eq.location || eq.placeName || eq.place_name || eq.Location || t('label.unknown');
   const zhenji = eq.magnitude || eq.Magnitude || '0';
-  const liedu = formatIntensityText(eq._epicenterIntensity);
-  const ygld = formatIntensityText(localIntensity);
+  const liedu = intensityLib.formatIntensityValue(region, eq._epicenterIntensity);
+  const hasLocal = intensityLib.isKnownIntensity(localIntensity);
+  const ygld = hasLocal ? intensityLib.formatIntensityValue(region, localIntensity) : '未知';
   const zzj = distance.toFixed(1);
   const time = Math.max(0, Math.floor(distance / settings.get('sWaveSpeed', 4)));
-  const yhcd = intensityLib.getShakeDegree(localIntensity);
-  const bxjy = intensityLib.getAvoidanceAdvice(localIntensity);
-  const body = `地震速报：${fzsk}${zzmc}发生${zhenji}级地震，预估本地烈度${ygld}度，震中距${zzj}km。预估有${yhcd}，请遵循${bxjy}。来自中国地震预警网。`;
+  const yhcd = intensityLib.getShakeDegree(localIntensity, region);
+  const bxjy = intensityLib.getAvoidanceAdvice(localIntensity, region);
+  const adviceText = bxjy ? `${yhcd}，${bxjy}` : yhcd;
+  const localPart = hasLocal
+    ? `预估本地${scale.label}${ygld}${scale.unit}，震中距${zzj}km。${adviceText}。`
+    : `震中距${zzj}km，本地${scale.label}暂无法评估，请关注官方后续信息。`;
+  const body = `地震速报：${fzsk}${zzmc}发生${zhenji}级地震，${localPart}来自${ly}。`;
 
-  return { TITLE: PUSH_TITLE, BODY: body, FZSK: fzsk, ZZMC: zzmc, ZHENJI: zhenji, LIEDU: liedu, YGLD: ygld, ZZJ: zzj, TIME: String(time), YHCD: yhcd, BXJY: bxjy };
+  return { TITLE: PUSH_TITLE, BODY: body, FZSK: fzsk, ZZMC: zzmc, ZHENJI: zhenji, LIEDU: liedu, YGLD: ygld, ZZJ: zzj, TIME: String(time), YHCD: yhcd, BXJY: bxjy, LY: ly };
 }
 
 function applyVarsToText(text, vars) {
@@ -818,7 +1049,9 @@ async function sendEEWPost(eew, localIntensity) {
 async function sendEQPost(eq, localIntensityValue, distanceValue) {
   try {
     const distance = Number(distanceValue !== undefined ? distanceValue : eq._distance) || 0;
-    const localIntensity = Number(localIntensityValue !== undefined ? localIntensityValue : eq._localIntensity) || 0;
+    // 保留 null：未知本地烈度不能被转成 0
+    const rawIntensity = localIntensityValue !== undefined ? localIntensityValue : eq._localIntensity;
+    const localIntensity = intensityLib.isKnownIntensity(rawIntensity) ? Number(rawIntensity) : null;
     const vars = buildEqPushVars(eq, localIntensity, distance);
     await sendPushNotification(vars, 'eq');
     console.log('EQ push sent successfully');
@@ -854,7 +1087,8 @@ function evaluateEewIntensity(eew, source = 'cenc') {
   const userLat = settings.get('userLatitude', 30.67);
   const userLon = settings.get('userLongitude', 104.07);
 
-  let localIntensity = 0;
+  // null = 本地烈度无法判定；不再用 0 冒充“无感”，避免误触发预警
+  let localIntensity = null;
   if (isValidLatLon(epicenterLat, epicenterLon)) {
     const distance = geo.calculateDistance(userLat, userLon, epicenterLat, epicenterLon);
     localIntensity = intensityLib.estimateLocalIntensity(region, magnitude, depth, distance);
@@ -882,7 +1116,7 @@ function evaluateEqIntensity(eq, source, userLat, userLon) {
     }
   }
 
-  let localIntensity = 0;
+  let localIntensity = null;
   let distance = 0;
   if (isValidLatLon(eqLat, eqLon) && magnitude !== null) {
     distance = geo.calculateDistance(userLat, userLon, eqLat, eqLon);
@@ -953,16 +1187,29 @@ function showAlertWindow(payload) {
   win.focus();
 }
 
-function handleEEWAlert(eew, localIntensity, source) {
+function handleEEWAlert(eew, localIntensity, source, options = {}) {
   // 用户已关闭该事件：不再推送与弹窗（历史记录仍由入库逻辑保留）
   if (isEEWDismissed(eew.EventID)) return;
+  // 本地烈度无法判定：不弹窗、不推送、不响铃
+  if (!intensityLib.isKnownIntensity(localIntensity)) {
+    console.log('EEW alert skipped: local intensity unavailable');
+    return;
+  }
+  // 窗口刷新始终执行；推送与响铃可被冷却抑制（升级报不受冷却影响）
+  const notify = options.notify !== false;
 
   const epicenterIntensity = eew._epicenterIntensity !== undefined && eew._epicenterIntensity !== null
     ? Number(eew._epicenterIntensity)
     : (intensityLib.parseShindo(eew.MaxIntensity ?? eew.max_intensity) ?? 0);
 
   const waveSource = source || eew._source || 'cenc';
-  sendEEWPost(eew, localIntensity);
+  const region = eew._intRegion ||
+    (intensityLib.isJpSource(waveSource) ? intensityLib.REGION_JP : intensityLib.REGION_CN);
+  eew._intRegion = region;
+
+  if (notify) {
+    sendEEWPost(eew, localIntensity);
+  }
 
   const userLat = settings.get('userLatitude', 30.67);
   const userLon = settings.get('userLongitude', 104.07);
@@ -985,10 +1232,13 @@ function handleEEWAlert(eew, localIntensity, source) {
       'remaining', wave.sWaveSeconds + 's');
   }
 
-  const isCritical = epicenterIntensity >= 6;
+  // 红色紧急窗口按体系判定：CSIS ≥6；JMA 震度 6弱（5.75）以上
+  const isCritical = intensityLib.isCriticalIntensity(region, epicenterIntensity);
 
   triggerAlertWindow(eew, localIntensity, distance, wave.sWaveSeconds, wave.arrivalMs, isCritical, wave.originMs);
-  playNamedSound(isCritical ? 'critical' : 'alert');
+  if (notify) {
+    playNamedSound(isCritical ? 'critical' : 'alert');
+  }
 }
 
 function playSoundInWindow(win, filePath) {
@@ -1018,16 +1268,37 @@ function playNamedSound(soundName, options) {
   playSoundInWindow(mainWindow, filePath);
 }
 
-function triggerAlertWindow(eew, localIntensity, distance, sWaveSeconds, arrivalMs, isCritical, originMs) {
-  const currentSerial = currentEEW ? (currentEEW.Serial || currentEEW.ReportNum || 0) : 0;
-  const newSerial = eew.Serial || eew.ReportNum || 0;
+function isHigherIntensity(prev, next) {
+  return intensityLib.isKnownIntensity(next) &&
+    (!intensityLib.isKnownIntensity(prev) || Number(next) > Number(prev));
+}
 
-  if (currentEEW && currentEEW.EventID === eew.EventID && currentSerial >= newSerial &&
-      alertWindow && !alertWindow.isDestroyed() && alertWindow.isVisible()) {
-    return;
+// 同一事件的“升级报”判定：本地烈度、震中烈度或震级任一更高即视为升级
+function isIntensityEscalation(prevLocal, nextLocal, prevEpicenter, nextEpicenter, prevMagnitude, nextMagnitude) {
+  return isHigherIntensity(prevLocal, nextLocal) ||
+    isHigherIntensity(prevEpicenter, nextEpicenter) ||
+    isHigherIntensity(prevMagnitude, nextMagnitude);
+}
+
+function triggerAlertWindow(eew, localIntensity, distance, sWaveSeconds, arrivalMs, isCritical, originMs) {
+  const newSerial = eew.Serial || eew.ReportNum || 0;
+  const sameEvent = !!(currentEEW && currentEEW.EventID === eew.EventID);
+  const windowVisible = !!(alertWindow && !alertWindow.isDestroyed() && alertWindow.isVisible());
+
+  // 同一事件的旧报/降级报不再刷新窗口；但升级报（震级或烈度更高）即使序号未增，
+  // 也要原地更新，避免窗口停留在旧的低估结果
+  if (sameEvent && windowVisible) {
+    const prevSerial = currentEEW.Serial || currentEEW.ReportNum || 0;
+    const isStale = newSerial <= prevSerial && !isIntensityEscalation(
+      currentEEW._localIntensity, localIntensity,
+      currentEEW._epicenterIntensity, eew._epicenterIntensity,
+      intensityLib.getEventMagnitude(currentEEW), intensityLib.getEventMagnitude(eew)
+    );
+    if (isStale) return;
   }
 
   currentEEW = eew;
+  eew._localIntensity = localIntensity;
   sWaveArrived = false;
 
   // 给渲染层的到达时刻换算到本机时钟轴（渲染层直接用 Date.now() 与之比较），
@@ -1036,16 +1307,24 @@ function triggerAlertWindow(eew, localIntensity, distance, sWaveSeconds, arrival
   // 发震时刻同样换算到本机时钟轴，供地图 P/S 波扩散与倒计时共用同一时间基准
   const originMsLocal = Number.isFinite(originMs) ? originMs - serverClockOffset : null;
 
+  const region = eew._intRegion ||
+    (intensityLib.isJpSource(eew._source) ? intensityLib.REGION_JP : intensityLib.REGION_CN);
+  const scale = intensityLib.getIntensityScaleInfo(region);
+
   const alertPayload = {
     eew,
+    region,
     localIntensity,
+    localIntensityText: intensityLib.formatIntensityValue(region, localIntensity),
+    intensityLabel: scale.label,
+    intensityUnit: scale.unit,
     distance,
     sWaveSeconds,
     arrivalTimestamp,
     originMsLocal,
     isCritical,
-    yhcd: intensityLib.getShakeDegree(localIntensity),
-    bxjy: intensityLib.getAvoidanceAdvice(localIntensity)
+    yhcd: intensityLib.getShakeDegree(localIntensity, region),
+    bxjy: intensityLib.getAvoidanceAdvice(localIntensity, region)
   };
 
   showAlertWindow(alertPayload);
@@ -1069,7 +1348,7 @@ function triggerAlertWindow(eew, localIntensity, distance, sWaveSeconds, arrival
         playNamedSound('swave');
 
         setTimeout(() => {
-          const intensityLevel = getIntensityLevel(localIntensity);
+          const intensityLevel = getIntensityLevel(localIntensity, region);
           if (intensityLevel) playNamedSound(intensityLevel);
         }, 2000);
 
@@ -1081,10 +1360,20 @@ function triggerAlertWindow(eew, localIntensity, distance, sWaveSeconds, arrival
   }
 }
 
-function getIntensityLevel(intensity) {
-  if (intensity >= 5) return 'strongshake';
-  if (intensity >= 3) return 'midshake';
-  if (intensity >= 2) return 'weakshake';
+function getIntensityLevel(intensity, region = intensityLib.REGION_CN) {
+  if (!intensityLib.isKnownIntensity(intensity)) return null;
+  const value = Number(intensity);
+  if (region === intensityLib.REGION_JP) {
+    // JMA 震度：4 → 中等摇晃；5弱（4.75）及以上 → 强摇
+    if (value >= 4.75) return 'strongshake';
+    if (value >= 3.5) return 'midshake';
+    if (value >= 2.5) return 'weakshake';
+    return null;
+  }
+  // CSIS：3 度仅为少数人有感，不再触发 midshake
+  if (value >= 6) return 'strongshake';
+  if (value >= 4) return 'midshake';
+  if (value >= 2) return 'weakshake';
   return null;
 }
 
@@ -1267,7 +1556,9 @@ ipcMain.on('sendTestEEW', async (event, testData) => {
     if (isEEWDismissed(eventId)) return;
 
     if (timeSinceOrigin <= expireTime) {
-      if (localIntensity >= settings.get('minLocalIntensity', 0)) {
+      // 本地烈度未知（null）时不弹窗、不推送
+      if (intensityLib.isKnownIntensity(localIntensity) &&
+          localIntensity >= settings.get('minLocalIntensity', 0)) {
         const nowTime = Date.now();
         const alertCooldown = 10000;
         
@@ -1347,8 +1638,9 @@ async function dispatchSimulatedReport(eew, source) {
   const { localIntensity, epicenterIntensity, region } = evaluateEewIntensity(eew, source);
   eew._epicenterIntensity = epicenterIntensity;
   eew._intRegion = region;
-  if (localIntensity < settings.get('minLocalIntensity', 0)) {
-    console.log('Simulated report skipped: local intensity below threshold:', localIntensity);
+  if (!intensityLib.isKnownIntensity(localIntensity) ||
+      localIntensity < settings.get('minLocalIntensity', 0)) {
+    console.log('Simulated report skipped: local intensity unavailable/below threshold:', localIntensity);
     return false;
   }
   await sendEEWPost(eew, localIntensity);
@@ -1522,9 +1814,11 @@ ipcMain.handle('sendTestPush', async () => {
       ZZJ: '87.3',
       TIME: '21',
       YHCD: intensityLib.getShakeDegree(4.7),
-      BXJY: intensityLib.getAvoidanceAdvice(4.7)
+      BXJY: intensityLib.getAvoidanceAdvice(4.7),
+      LY: '中国地震预警网'
     };
-    vars.BODY = `紧急地震预警！${vars.FZSK}${vars.ZZMC}发生${vars.ZHENJI}级地震。预估本地烈度${vars.YGLD}度，横波将于${vars.TIME}秒后到达。预估有${vars.YHCD}，请遵循${vars.BXJY}.来自中国地震预警网。（测试消息）`;
+    const testAdvice = vars.BXJY ? `${vars.YHCD}，${vars.BXJY}` : vars.YHCD;
+    vars.BODY = `紧急地震预警！${vars.FZSK}${vars.ZZMC}发生${vars.ZHENJI}级地震。预估本地烈度${vars.YGLD}度，横波将于${vars.TIME}秒后到达。${testAdvice}。来自${vars.LY}。（测试消息）`;
     const data = await sendPushNotification(vars);
     console.log('Test push response:', JSON.stringify(data));
     const barkCode = data && (data.code ?? data.Code);

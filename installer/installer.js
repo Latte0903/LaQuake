@@ -137,10 +137,7 @@ const SWITCH_MAP = {
 const INPUT_MAP = {
   geo: [
     ['inLat', 'userLatitude'],
-    ['inLon', 'userLongitude'],
-    ['inPWave', 'pWaveSpeed'],
-    ['inSWave', 'sWaveSpeed'],
-    ['inEarthR', 'earthRadius']
+    ['inLon', 'userLongitude']
   ],
   ai: [
     ['inAiDomain', 'aiDomain'],
@@ -168,9 +165,6 @@ const model = {
   autoLocate: false,
   userLatitude: 30.67,
   userLongitude: 104.07,
-  pWaveSpeed: 7,
-  sWaveSpeed: 4,
-  earthRadius: 6371,
   titleBarStyle: 'windows',
   floatingNav: false,
   aiDomain: '',
@@ -497,9 +491,6 @@ function buildConfig() {
     autoLocate: !!model.autoLocate,
     userLatitude: num(model.userLatitude, 30.67),
     userLongitude: num(model.userLongitude, 104.07),
-    pWaveSpeed: num(model.pWaveSpeed, 7),
-    sWaveSpeed: num(model.sWaveSpeed, 4),
-    earthRadius: num(model.earthRadius, 6371),
     titleBarStyle: model.titleBarStyle,
     floatingNav: !!model.floatingNav,
     aiDomain: model.aiDomain || '',
@@ -657,7 +648,7 @@ async function init() {
   if (ex && typeof ex === 'object') {
     [
       'language', 'eewSource', 'eewCWA', 'eqSource', 'autoLocate',
-      'userLatitude', 'userLongitude', 'pWaveSpeed', 'sWaveSpeed', 'earthRadius',
+      'userLatitude', 'userLongitude',
       'titleBarStyle', 'floatingNav',
       'aiDomain', 'aiFullUrl', 'aiApiKey', 'aiModel',
       'pushMode', 'barkUrl', 'barkDeviceKey', 'pushUrl', 'pushJsonTemplate', 'eqPushJsonTemplate'

@@ -181,8 +181,8 @@
 
     <div class="stats">
       <div class="stat">
-        <div class="stat-value"><span id="localIntensity">--</span><span class="stat-unit"> 度</span></div>
-        <div class="stat-label">预估本地烈度</div>
+        <div class="stat-value"><span id="localIntensity">--</span><span class="stat-unit" id="localIntensityUnit"> 度</span></div>
+        <div class="stat-label" id="localIntensityLabel">预估本地烈度</div>
       </div>
       <div class="stat">
         <div class="stat-value"><span id="distance">--</span><span class="stat-unit"> km</span></div>
@@ -193,6 +193,7 @@
     <div class="advice" id="advice">正在计算避险建议...</div>
   </div>
 
+  <script src="vendor/china-cities.js"></script>
   <script src="vendor/leaflet/leaflet.js"></script>
   <script src="src/map.js"></script>
   <script src="alert.js"></script>

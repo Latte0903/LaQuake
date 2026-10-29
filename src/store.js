@@ -210,7 +210,8 @@ class DataStore {
     }
 
     if (localIntensity === null || localIntensity === undefined) {
-      localIntensity = eq._localIntensity || 0;
+      // 未知烈度保持 null，不能回退成 0（0 表示“确定无感”）
+      localIntensity = eq._localIntensity !== undefined ? eq._localIntensity : null;
     }
     if (epicenterIntensity === null || epicenterIntensity === undefined) {
       epicenterIntensity = eq._epicenterIntensity !== undefined ? eq._epicenterIntensity : null;

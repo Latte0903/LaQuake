@@ -41,6 +41,18 @@ contextBridge.exposeInMainWorld('electronAPI', {
   winClose: () => ipcRenderer.send('win-close'),
   winIsMaximized: () => ipcRenderer.sendSync('win-is-maximized'),
   runHealthCheck: () => ipcRenderer.invoke('runHealthCheck'),
+  // 更新检查（GitHub Releases）
+  checkForUpdate: () => ipcRenderer.invoke('checkForUpdate'),
+  onUpdateAvailable: (callback) => {
+    ipcRenderer.on('updateAvailable', (event, data) => callback(data));
+  },
+  // 批量计算市级行政区本地烈度（仅 CSIS；由主进程统一使用 intensity.js 公式）
+  computeCityIntensities: (payload) => ipcRenderer.sendSync('computeCityIntensities', payload),
+  // 台风数据（台风说 API）
+  getTyphoons: () => ipcRenderer.invoke('getTyphoons'),
+  getTyphoonDetail: (code) => ipcRenderer.invoke('getTyphoonDetail', code),
+  getTyphoonHistoryYears: () => ipcRenderer.invoke('getTyphoonHistoryYears'),
+  getTyphoonHistoryYear: (year) => ipcRenderer.invoke('getTyphoonHistoryYear', year),
   onMaximizeChange: (callback) => {
     ipcRenderer.on('maximize-change', (event, isMaximized) => callback(isMaximized));
   },

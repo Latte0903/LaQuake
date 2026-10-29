@@ -131,6 +131,10 @@ function renderAlertMap(data) {
     color: data.isCritical ? '#ef4444' : '#f59e0b',
     waves: true
   });
+  // 仅大陆 CSIS 事件按市级烈度染色；日本/CWA 震度不染色
+  if (window.SeismicMap && window.SeismicMap.applyCityIntensity) {
+    window.SeismicMap.applyCityIntensity(alertMapCtrl, eew, data.region || eew._intRegion);
+  }
 
   const userLat = Number(s.userLatitude);
   const userLon = Number(s.userLongitude);
@@ -165,13 +169,27 @@ function renderAlert(data) {
   document.getElementById('alertMagnitude').textContent =
     `震级 M${eew.Magnitude || eew.Magunitude || eew.magnitude || '--'}`;
 
-  const local = Number(data.localIntensity);
-  document.getElementById('localIntensity').textContent = isNaN(local) ? '--' : (Number.isInteger(local) ? local : local.toFixed(1));
+  // 未知本地烈度展示为“--”，不能显示成 0
+  const hasLocal = data.localIntensity !== null && data.localIntensity !== undefined &&
+    data.localIntensity !== '' && !isNaN(Number(data.localIntensity));
+  const local = hasLocal ? Number(data.localIntensity) : null;
+  const display = data.localIntensityText;
+  document.getElementById('localIntensity').textContent = hasLocal
+    ? (display !== undefined && display !== null && display !== '' ? display
+      : (Number.isInteger(local) ? String(local) : local.toFixed(1)))
+    : '--';
+  // CSIS 用“烈度 X 度”，JMA 用“震度 5弱”（无“度”单位）
+  const labelEl = document.getElementById('localIntensityLabel');
+  const unitEl = document.getElementById('localIntensityUnit');
+  if (labelEl) labelEl.textContent = `预估本地${data.intensityLabel || '烈度'}`;
+  if (unitEl) unitEl.textContent = data.intensityUnit === '' ? '' : ` ${data.intensityUnit || '度'}`;
   const dist = Number(data.distance);
   document.getElementById('distance').textContent = isNaN(dist) ? '--' : dist.toFixed(1);
 
+  const yhcd = data.yhcd || '地震晃动';
+  const bxjy = data.bxjy || '';
   document.getElementById('advice').innerHTML =
-    `预估有<b>${data.yhcd || '地震晃动'}</b>，请遵循<b>${data.bxjy || '保持冷静'}</b>`;
+    bxjy ? `${yhcd}，<b>${bxjy}</b>` : yhcd;
 
   startCountdown(data.sWaveSeconds, data.arrivalTimestamp);
 }

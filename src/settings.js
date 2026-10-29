@@ -32,9 +32,6 @@ class SettingsManager {
       userLatitude: 30.67,
       userLongitude: 104.07,
       autoLocate: false,
-      pWaveSpeed: 7,
-      sWaveSpeed: 4,
-      earthRadius: 6371,
       soundAlert: 'Media/eewalert.wav',
       soundCritical: 'Media/eewcritical.wav',
       soundUpdate: 'Media/eewupdate.wav',
@@ -67,6 +64,13 @@ class SettingsManager {
       },
       // 地图页右下角主权标注声明开关（仅大陆坐标时可能展示，关闭后地图页不显示）
       mapPageNotice: true,
+      // 台风功能：显示开关、晨昏线开关与数据源（默认台风说 taifengshuo）
+      typhoonEnabled: true,
+      terminatorEnabled: false,
+      typhoonSource: 'taifengshuo',
+      // 更新检查：用户选择“该版本不再提醒”时记录版本号；lastUpdateCheck 记录最近检查时间
+      ignoredUpdateVersion: '',
+      lastUpdateCheck: 0,
       windowSize: { width: 800, height: 600 }
     };
   }
