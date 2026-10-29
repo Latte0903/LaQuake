@@ -211,21 +211,12 @@
       margin-bottom: 10px;
       cursor: pointer;
       transition: all 0.2s ease;
-      border-left: 4px solid #3b82f6;
     }
 
     .list-item:hover {
       background: rgba(255, 255, 255, 0.12);
       transform: translateX(4px);
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
-    }
-
-    .list-item.danger {
-      border-left-color: #ef4444;
-    }
-
-    .list-item.warning {
-      border-left-color: #fbbf24;
     }
 
     .list-item-header {
@@ -240,9 +231,29 @@
       font-size: 14px;
     }
 
+    .list-item-timebox {
+      display: flex;
+      flex-direction: row;
+      align-items: baseline;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+
     .list-item-time {
       font-size: 12px;
       color: #9ca3af;
+    }
+
+    .list-item-intensity-label {
+      font-size: 11px;
+      color: #9ca3af;
+    }
+
+    .list-item-intensity {
+      font-size: 22px;
+      font-weight: 800;
+      line-height: 1;
+      letter-spacing: -0.02em;
     }
 
     .list-item-info {
@@ -377,9 +388,12 @@
     body.floating-nav .nav-item.active svg {
       transform: translateY(-1px) scale(1.12);
     }
-    body.floating-nav .main-content .page:last-child,
     body.floating-nav .list-container,
-    body.floating-nav .settings-container {
+    body.floating-nav .settings-container,
+    body.floating-nav .detail-container {
+      padding-bottom: 104px;
+    }
+    body.floating-nav #page-typhoon-detail .typhoon-detail-container {
       padding-bottom: 104px;
     }
 
@@ -554,7 +568,8 @@
       user-select: none;
     }
 
-    .settings-radio-label input[type="radio"] {
+    .settings-radio-label input[type="radio"],
+    .settings-radio-label input[type="checkbox"] {
       accent-color: #3b82f6;
       cursor: pointer;
     }
@@ -916,15 +931,6 @@
       border-radius: 8px;
       padding: 16px;
       margin-bottom: 12px;
-      border-left: 3px solid #3b82f6;
-    }
-
-    .detail-item.warning {
-      border-left-color: #f59e0b;
-    }
-
-    .detail-item.danger {
-      border-left-color: #ef4444;
     }
 
     .detail-item-title {
@@ -1133,6 +1139,241 @@
       max-height: 60vh;
     }
 
+    /* ========== 更新提示弹窗（液态玻璃） ========== */
+    .update-modal-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 1100;
+      align-items: center;
+      justify-content: center;
+      background: rgba(2, 6, 23, 0.55);
+      backdrop-filter: blur(8px) saturate(120%);
+      -webkit-backdrop-filter: blur(8px) saturate(120%);
+    }
+    .update-modal-overlay.show { display: flex; }
+    .update-modal {
+      width: min(720px, calc(100vw - 40px));
+      max-height: min(82vh, 760px);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      border-radius: 24px;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      background: rgba(255, 255, 255, 0.12);
+      backdrop-filter: blur(34px) saturate(180%);
+      -webkit-backdrop-filter: blur(34px) saturate(180%);
+      box-shadow:
+        0 24px 70px rgba(0, 0, 0, 0.45),
+        inset 0 1px 0 rgba(255, 255, 255, 0.25);
+      color: #f1f5f9;
+      animation: updateModalIn 0.28s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+    @keyframes updateModalIn {
+      from { opacity: 0; transform: translateY(14px) scale(0.97); }
+      to { opacity: 1; transform: none; }
+    }
+    .update-modal-head {
+      display: flex;
+      align-items: flex-start;
+      gap: 16px;
+      padding: 22px 24px 12px;
+      flex-shrink: 0;
+    }
+    .update-modal-heading { min-width: 0; flex: 1; }
+    .update-modal-title {
+      margin-top: 4px;
+      font-size: 20px;
+      font-weight: 800;
+      line-height: 1.3;
+      color: #f8fafc;
+    }
+    .update-modal-version {
+      flex-shrink: 0;
+      padding: 8px 15px;
+      border-radius: 999px;
+      border: 1px solid rgba(96, 165, 250, 0.55);
+      background: rgba(59, 130, 246, 0.22);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+      color: #bfdbfe;
+      font-size: 18px;
+      font-weight: 800;
+      line-height: 1.1;
+      letter-spacing: -0.01em;
+    }
+    .update-modal-meta {
+      padding: 0 24px 10px;
+      font-size: 12px;
+      color: #a5b4cf;
+      flex-shrink: 0;
+    }
+    .update-modal-meta .update-arrow { color: #93c5fd; margin: 0 6px; }
+    .update-modal-body {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 2px 24px 18px;
+      font-size: 13px;
+      line-height: 1.75;
+      color: #dbe3ef;
+      overscroll-behavior: contain;
+    }
+    .update-modal-body::-webkit-scrollbar { width: 8px; }
+    .update-modal-body::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.22);
+      border-radius: 999px;
+    }
+    .update-section { margin-bottom: 16px; }
+    .update-section:last-child { margin-bottom: 0; }
+    .update-section-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 8px;
+      font-size: 14px;
+      font-weight: 800;
+      color: #ffffff;
+    }
+    .update-section-title::before {
+      content: '';
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #94a3b8;
+      box-shadow: 0 0 10px rgba(148, 163, 184, 0.5);
+    }
+    .update-section-title.added::before {
+      background: #34d399;
+      box-shadow: 0 0 10px rgba(52, 211, 153, 0.65);
+    }
+    .update-section-title.fixed::before {
+      background: #fbbf24;
+      box-shadow: 0 0 10px rgba(251, 191, 36, 0.65);
+    }
+    .update-modal-body h1,
+    .update-modal-body h2,
+    .update-modal-body h3,
+    .update-modal-body h4,
+    .update-modal-body h5,
+    .update-modal-body h6 {
+      margin: 14px 0 6px;
+      color: #f8fafc;
+      font-weight: 800;
+      line-height: 1.4;
+    }
+    .update-modal-body h1 { font-size: 18px; }
+    .update-modal-body h2 { font-size: 16px; }
+    .update-modal-body h3 { font-size: 15px; }
+    .update-modal-body h4 { font-size: 14px; color: #cbd5e1; }
+    .update-modal-body h5,
+    .update-modal-body h6 { font-size: 13px; color: #cbd5e1; }
+    .update-modal-body p { margin: 0 0 10px; }
+    .update-modal-body ul,
+    .update-modal-body ol { margin: 0 0 10px; padding-left: 22px; }
+    .update-modal-body li { margin: 4px 0; }
+    .update-modal-body li > ul,
+    .update-modal-body li > ol { margin: 4px 0 0; }
+    .update-modal-body strong { color: #ffffff; font-weight: 700; }
+    .update-modal-body em { color: #cbd5e1; }
+    .update-modal-body code {
+      padding: 1px 5px;
+      border-radius: 5px;
+      background: rgba(0, 0, 0, 0.35);
+      font-family: Consolas, 'Courier New', monospace;
+      font-size: 12px;
+    }
+    .update-modal-body pre {
+      margin: 8px 0;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: rgba(2, 6, 23, 0.5);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      overflow-x: auto;
+    }
+    .update-modal-body pre code { background: transparent; padding: 0; }
+    .update-modal-body blockquote {
+      margin: 8px 0;
+      padding: 6px 12px;
+      border-left: 3px solid rgba(96, 165, 250, 0.6);
+      border-radius: 0 8px 8px 0;
+      background: rgba(59, 130, 246, 0.1);
+      color: #cbd5e1;
+    }
+    .update-modal-body img {
+      display: block;
+      max-width: 100%;
+      margin: 8px 0;
+      border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+    }
+    .update-modal-body hr {
+      margin: 12px 0;
+      border: none;
+      border-top: 1px solid rgba(255, 255, 255, 0.12);
+    }
+    .update-modal-body a {
+      color: #93c5fd;
+      text-decoration: underline;
+      cursor: pointer;
+    }
+    .update-modal-body .md-table-wrap { margin: 8px 0; overflow-x: auto; }
+    .update-modal-body table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+    .update-modal-body th,
+    .update-modal-body td {
+      padding: 6px 8px;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      text-align: left;
+      white-space: nowrap;
+    }
+    .update-modal-body th { background: rgba(255, 255, 255, 0.08); color: #f1f5f9; }
+    .update-modal-actions {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 10px;
+      padding: 14px 20px 18px;
+      border-top: 1px solid rgba(255, 255, 255, 0.12);
+      flex-shrink: 0;
+    }
+    .update-btn {
+      padding: 9px 18px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      background: rgba(255, 255, 255, 0.1);
+      color: #e2e8f0;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.18s ease, transform 0.18s ease, border-color 0.18s ease;
+    }
+    .update-btn:hover {
+      background: rgba(255, 255, 255, 0.18);
+      transform: translateY(-1px);
+    }
+    .update-btn.primary {
+      border-color: rgba(96, 165, 250, 0.7);
+      background: linear-gradient(135deg, rgba(59, 130, 246, 0.9), rgba(37, 99, 235, 0.7));
+      color: #ffffff;
+      font-weight: 700;
+      box-shadow: 0 8px 24px rgba(37, 99, 235, 0.35);
+    }
+    .update-btn.primary:hover {
+      background: linear-gradient(135deg, rgba(96, 165, 250, 0.95), rgba(59, 130, 246, 0.8));
+    }
+    @media (max-width: 560px) {
+      .update-modal-head { padding: 18px 18px 10px; }
+      .update-modal-meta { padding: 0 18px 8px; }
+      .update-modal-body { padding: 2px 18px 14px; }
+      .update-modal-actions { padding: 12px 14px 14px; }
+      .update-btn { flex: 1; min-width: 110px; }
+      .update-modal-title { font-size: 17px; }
+      .update-modal-version { font-size: 15px; padding: 6px 12px; }
+    }
+
     .form-row {
       margin-bottom: 16px;
     }
@@ -1315,8 +1556,14 @@
       backdrop-filter: blur(20px);
       -webkit-backdrop-filter: blur(20px);
       border-left: 1px solid rgba(255, 255, 255, 0.1);
+      transition: width 0.22s ease;
     }
+    .map-sidebar.collapsed { width: 48px; }
     .map-sidebar-title {
+      display: flex;
+      align-items: center;
+      justify-content: flex-start;
+      gap: 8px;
       padding: 14px 16px 10px;
       font-size: 14px;
       font-weight: 700;
@@ -1324,15 +1571,61 @@
       border-bottom: 1px solid rgba(255, 255, 255, 0.08);
       flex-shrink: 0;
     }
+    /* 收起键在左，“历史地震速报”靠右 */
+    .map-sidebar-title > span {
+      margin-left: auto;
+      text-align: right;
+      white-space: nowrap;
+    }
+    .map-sidebar.collapsed .map-sidebar-title {
+      padding: 10px 6px;
+      justify-content: center;
+      border-bottom: none;
+    }
+    .map-sidebar.collapsed .map-sidebar-title > span { display: none; }
+    .map-sidebar.collapsed .map-sidebar-list { display: none; }
+    /* 收起态：展开键下方堆叠活跃台风列表展开键 */
+    .map-sidebar-mini {
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      padding: 2px 6px 8px;
+      flex-shrink: 0;
+    }
+    .map-sidebar.collapsed .map-sidebar-mini { display: flex; }
+    .map-sidebar-toggle,
+    .map-sidebar-tab {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 26px;
+      height: 26px;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.08);
+      color: #cbd5e1;
+      cursor: pointer;
+      flex-shrink: 0;
+      padding: 0;
+    }
+    .map-sidebar-toggle:hover,
+    .map-sidebar-tab:hover { background: rgba(59, 130, 246, 0.25); color: #fff; }
+    .map-sidebar-tab.active { background: rgba(59, 130, 246, 0.45); color: #fff; border-color: rgba(96, 165, 250, 0.7); }
+    .map-sidebar-toggle svg { transition: transform 0.2s ease; }
+    .map-sidebar-toggle.collapsed svg { transform: rotate(180deg); }
     .map-sidebar-list {
       flex: 1;
       overflow-y: auto;
       padding: 10px;
     }
     .map-sidebar-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
       background: rgba(255, 255, 255, 0.07);
       border: 1px solid rgba(255, 255, 255, 0.12);
-      border-left-width: 3px;
       border-radius: 12px;
       padding: 9px 11px;
       margin-bottom: 8px;
@@ -1340,9 +1633,294 @@
       transition: background 0.15s ease, transform 0.15s ease;
     }
     .map-sidebar-item:hover { background: rgba(59, 130, 246, 0.18); transform: translateX(-3px); }
+    .map-sidebar-item .msi-main { min-width: 0; flex: 1; }
     .map-sidebar-item .msi-title { font-size: 13px; font-weight: 600; color: #f1f5f9; margin-bottom: 3px; }
     .map-sidebar-item .msi-meta { font-size: 11.5px; color: #94a3b8; display: flex; gap: 8px; flex-wrap: wrap; }
-    body.floating-nav .map-page { padding-bottom: 86px; }
+    .map-sidebar-item .msi-intensity {
+      font-size: 22px;
+      font-weight: 800;
+      line-height: 1;
+      flex-shrink: 0;
+      letter-spacing: -0.02em;
+    }
+    /* 悬浮底栏直接浮在地图之上，保留玻璃质感；底部控件上移避免被遮挡 */
+    body.floating-nav .map-sidebar-list { padding-bottom: 96px; }
+    body.floating-nav .map-legend,
+    body.floating-nav .map-page-notice { bottom: 96px; }
+
+    /* ========== 活跃台风列表面板 ========== */
+    .map-typhoon-panel {
+      position: absolute;
+      right: 12px;
+      top: 12px;
+      bottom: 12px;
+      width: 300px;
+      max-width: calc(100% - 24px);
+      z-index: 630;
+      display: none;
+      flex-direction: column;
+      background: rgba(15, 23, 42, 0.9);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 16px;
+      overflow: hidden;
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+    }
+    .map-typhoon-panel.open { display: flex; }
+    body.floating-nav .map-typhoon-panel { bottom: 96px; }
+    .mtp-header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 12px 14px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      flex-shrink: 0;
+    }
+    .mtp-header .mtp-title {
+      font-size: 14px;
+      font-weight: 700;
+      color: #f1f5f9;
+      flex: 1;
+    }
+    .mtp-close {
+      width: 24px;
+      height: 24px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: none;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.1);
+      color: #cbd5e1;
+      cursor: pointer;
+      padding: 0;
+    }
+    .mtp-close:hover { background: rgba(239, 68, 68, 0.65); color: #fff; }
+    .mtp-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 10px;
+    }
+    .mtp-section-title {
+      font-size: 11.5px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      color: #94a3b8;
+      margin: 4px 2px 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .mtp-year-select {
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      color: #e2e8f0;
+      border-radius: 8px;
+      padding: 3px 6px;
+      font-size: 11.5px;
+      outline: none;
+    }
+    .mtp-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 9px 11px;
+      margin-bottom: 8px;
+      border-radius: 12px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(255, 255, 255, 0.06);
+      cursor: pointer;
+      transition: background 0.15s ease, transform 0.15s ease;
+    }
+    .mtp-item:hover { background: rgba(59, 130, 246, 0.18); transform: translateX(-3px); }
+    .mtp-item .mtp-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    .mtp-item .mtp-main { min-width: 0; flex: 1; }
+    .mtp-item .mtp-name { font-size: 13px; font-weight: 600; color: #f1f5f9; }
+    .mtp-item .mtp-meta { font-size: 11px; color: #94a3b8; margin-top: 2px; }
+    .mtp-item .mtp-speed { font-size: 12px; font-weight: 700; color: #e2e8f0; flex-shrink: 0; }
+    .mtp-detail-btn {
+      width: 22px;
+      height: 22px;
+      flex-shrink: 0;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.08);
+      color: #cbd5e1;
+      cursor: pointer;
+      font-size: 13px;
+      line-height: 1;
+      padding: 0;
+    }
+    .mtp-detail-btn:hover { background: rgba(59, 130, 246, 0.4); color: #fff; }
+    .mtp-empty {
+      padding: 22px 10px;
+      text-align: center;
+      font-size: 12px;
+      color: #94a3b8;
+    }
+    .mtp-foot {
+      flex-shrink: 0;
+      padding: 7px 14px;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      font-size: 10.5px;
+      color: #64748b;
+      text-align: center;
+    }
+
+    /* ========== 台风二级详情页 ========== */
+    #page-typhoon-detail { overflow: hidden; }
+    #page-typhoon-detail .typhoon-detail-container {
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      overflow-y: auto;
+      padding: 20px;
+      gap: 18px;
+    }
+    .typhoon-detail-hero {
+      display: flex;
+      gap: 16px;
+      align-items: stretch;
+      flex-shrink: 0;
+    }
+    .typhoon-detail-map-card {
+      position: relative;
+      flex: 1.25;
+      min-width: 0;
+      height: 258px;
+      border-radius: 20px;
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      background: #0b1220;
+      isolation: isolate;
+      z-index: 0;
+    }
+    #typhoonDetailMap { position: absolute; inset: 0; width: 100%; height: 100%; }
+    .typhoon-map-label {
+      position: absolute;
+      left: 12px;
+      top: 10px;
+      z-index: 600;
+      background: rgba(15, 23, 42, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 999px;
+      padding: 4px 12px;
+      font-size: 12px;
+      color: #e2e8f0;
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      pointer-events: none;
+    }
+    .typhoon-detail-summary {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 10px;
+      padding: 18px;
+      border-radius: 20px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+    }
+    .typhoon-detail-name {
+      font-size: 26px;
+      font-weight: 800;
+      color: #f8fafc;
+      line-height: 1.15;
+      letter-spacing: -0.01em;
+    }
+    .typhoon-detail-enname { font-size: 13px; color: #94a3b8; letter-spacing: 0.08em; }
+    .typhoon-detail-meta { display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; color: #cbd5e1; }
+    .typhoon-detail-badges { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+    .typhoon-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      color: #0f172a;
+    }
+    .typhoon-badge.ghost {
+      background: rgba(255, 255, 255, 0.1);
+      color: #e2e8f0;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      font-weight: 600;
+    }
+    .typhoon-detail-section {
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 18px;
+      padding: 16px 18px;
+      flex-shrink: 0;
+    }
+    .typhoon-detail-section h3 {
+      margin: 0 0 14px;
+      font-size: 14px;
+      color: #cbd5e1;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+    }
+    .typhoon-timeline { position: relative; padding-left: 4px; }
+    .typhoon-timeline::before {
+      content: '';
+      position: absolute;
+      left: 9px;
+      top: 6px;
+      bottom: 6px;
+      width: 2px;
+      background: linear-gradient(180deg, rgba(148, 163, 184, 0.55), rgba(148, 163, 184, 0.14));
+    }
+    .typhoon-timeline-item {
+      position: relative;
+      display: flex;
+      gap: 12px;
+      padding: 0 0 14px 26px;
+    }
+    .typhoon-timeline-item:last-child { padding-bottom: 0; }
+    .typhoon-timeline-dot {
+      position: absolute;
+      left: 3px;
+      top: 4px;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      border: 2px solid #0f172a;
+      box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.18);
+    }
+    .typhoon-timeline-item.current .typhoon-timeline-dot {
+      animation: typhoonDotPulse 1.6s ease-out infinite;
+    }
+    @keyframes typhoonDotPulse {
+      0% { box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.25), 0 0 0 0 rgba(255, 255, 255, 0.35); }
+      100% { box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.25), 0 0 0 12px rgba(255, 255, 255, 0); }
+    }
+    .typhoon-timeline-body { min-width: 0; flex: 1; }
+    .typhoon-timeline-time { font-size: 12.5px; font-weight: 700; color: #e2e8f0; }
+    .typhoon-timeline-desc { font-size: 12px; color: #94a3b8; margin-top: 2px; line-height: 1.6; }
+    .typhoon-timeline-tag {
+      display: inline-block;
+      margin-left: 6px;
+      padding: 1px 7px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 700;
+      color: #0f172a;
+      vertical-align: 1px;
+    }
+    @media (max-width: 720px) {
+      .typhoon-detail-hero { flex-direction: column; }
+      .typhoon-detail-map-card { height: 220px; }
+    }
 
     /* ========== 详情页地图 ========== */
     .detail-map-card {
@@ -1577,7 +2155,7 @@
               <path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/>
               <path d="M9 4v14"/><path d="M15 6v14"/>
             </svg>
-            <p data-i18n="map.disabled.page">地图页已在“设置 - 地图设置”中关闭</p>
+            <p data-i18n="map.disabled.page">地图页已在“设置 - 地理位置和地图设置”中关闭</p>
           </div>
           <div class="map-wave-status" id="mapWaveStatus">
             <button type="button" class="ws-close" id="wsClose" title="关闭预警信息">
@@ -1611,11 +2189,63 @@
               <svg width="20" height="8" viewBox="0 0 24 8"><line x1="2" y1="4" x2="22" y2="4" stroke="#f97316" stroke-width="3" stroke-linecap="round"/></svg>
               <span data-i18n="map.legend.swave">横波（S波）</span>
             </div>
+            <div class="map-legend-item">
+              <svg width="18" height="18" viewBox="0 0 32 32"><circle cx="16" cy="16" r="13" fill="#ad1457" stroke="#fff" stroke-width="2"/><circle cx="16" cy="16" r="2.6" fill="#fff"/><path d="M16 13c-2.6-2.8-6.4-2.6-7.4.3-.8 2.3 1 4.7 3.7 5" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/></svg>
+              <span data-i18n="map.legend.typhoon">台风当前位置</span>
+            </div>
+            <div class="map-legend-item">
+              <svg width="20" height="8" viewBox="0 0 24 8"><line x1="2" y1="4" x2="22" y2="4" stroke="#f8fafc" stroke-width="2.2" stroke-dasharray="4 3" stroke-linecap="round"/></svg>
+              <span data-i18n="map.legend.typhoonForecast">台风预测路径</span>
+            </div>
+            <div class="map-legend-item">
+              <span style="display:inline-flex;gap:3px;">
+                <i style="width:6px;height:6px;border-radius:50%;background:#4aa3ff;display:inline-block;"></i>
+                <i style="width:6px;height:6px;border-radius:50%;background:#ffd34d;display:inline-block;"></i>
+                <i style="width:6px;height:6px;border-radius:50%;background:#ff5a5a;display:inline-block;"></i>
+              </span>
+              <span data-i18n="map.legend.windCircle">7/10/12 级风圈</span>
+            </div>
           </div>
           <div class="map-page-notice" id="mapPageNoticeBar" style="display:none;" data-i18n="map.disclaimer.text">地图数据源来自各服务提供商，部分海外地图可能对中国主权领土存在错误标注，相关内容不代表开发者立场。</div>
+          <div class="map-typhoon-panel" id="mapTyphoonPanel">
+            <div class="mtp-header">
+              <span class="mtp-title" data-i18n="map.typhoon.title">西北太平洋活跃台风</span>
+              <button type="button" class="mtp-close" onclick="toggleTyphoonPanel(false)" data-i18n-attr="title" data-i18n="map.typhoon.close" title="关闭">
+                <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+              </button>
+            </div>
+            <div class="mtp-list">
+              <div class="mtp-section-title" data-i18n="map.typhoon.active">活跃台风</div>
+              <div id="mapTyphoonActiveList"><div class="mtp-empty" data-i18n="map.typhoon.loading">正在加载台风数据...</div></div>
+              <div class="mtp-section-title" style="margin-top:14px;">
+                <span data-i18n="map.typhoon.history">历史台风</span>
+                <select class="mtp-year-select" id="typhoonHistoryYear" onchange="onTyphoonHistoryYearChange(this.value)"></select>
+              </div>
+              <div id="mapTyphoonHistoryList"><div class="mtp-empty" data-i18n="map.typhoon.historyHint">选择年份查看历史台风</div></div>
+            </div>
+            <div class="mtp-foot" data-i18n="map.typhoon.source">数据来源：台风说 taifengshuo.com</div>
+          </div>
         </div>
         <div class="map-sidebar">
-          <div class="map-sidebar-title" data-i18n="map.sidebar.title">历史地震速报</div>
+          <div class="map-sidebar-title">
+            <button type="button" class="map-sidebar-toggle" id="mapSidebarToggle" onclick="toggleMapSidebar()"
+              data-i18n-attr="title" data-i18n="map.sidebar.toggle" title="收起/展开">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M9 6l6 6-6 6"/>
+              </svg>
+            </button>
+            <span data-i18n="map.sidebar.title">历史地震速报</span>
+          </div>
+          <div class="map-sidebar-mini">
+            <button type="button" class="map-sidebar-tab" id="mapTyphoonToggle" onclick="toggleTyphoonPanel()"
+              data-i18n-attr="title" data-i18n="map.typhoon.toggle" title="活跃台风列表">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="2.2"/>
+                <path d="M12 9.8c-1.8-2.6-4.8-3.4-6.6-2.1-1.8 1.3-1.6 4.3.3 6.1 1.4 1.3 3.4 1.6 5.1.8"/>
+                <path d="M14.2 12c2.6-1.8 3.4-4.8 2.1-6.6-1.3-1.8-4.3-1.6-6.1.3-1.3 1.4-1.6 3.4-.8 5.1"/>
+              </svg>
+            </button>
+          </div>
           <div class="map-sidebar-list" id="mapSidebarList"></div>
         </div>
       </div>
@@ -1636,7 +2266,7 @@
               <path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/>
               <path d="M9 4v14"/><path d="M15 6v14"/>
             </svg>
-            <p data-i18n="map.disabled.detail">事件地图已在“设置 - 地图设置”中关闭</p>
+            <p data-i18n="map.disabled.detail">事件地图已在“设置 - 地理位置和地图设置”中关闭</p>
           </div>
         </div>
 
@@ -1653,7 +2283,7 @@
             </div>
             <div class="overview-stat">
               <div class="stat-value" id="overview-intensity">0</div>
-              <div class="stat-label" data-i18n="detail.intensity">烈度</div>
+              <div class="stat-label" data-i18n="detail.intensity">烈度/震度</div>
             </div>
           </div>
           
@@ -1684,6 +2314,31 @@
       </div>
     </div>
 
+    <div class="page" id="page-typhoon-detail">
+      <div class="typhoon-detail-container">
+        <div class="detail-header">
+          <button class="detail-back-button" onclick="goBack()" data-i18n="map.typhoon.back">← 返回</button>
+          <h2 data-i18n="map.typhoon.detailTitle">台风详情</h2>
+        </div>
+        <div class="typhoon-detail-hero">
+          <div class="typhoon-detail-map-card">
+            <div id="typhoonDetailMap"></div>
+            <div class="typhoon-map-label" id="typhoonDetailMapLabel" data-i18n="map.typhoon.trackLabel">历史路径与预测路径</div>
+          </div>
+          <div class="typhoon-detail-summary">
+            <div class="typhoon-detail-name" id="typhoonDetailName">--</div>
+            <div class="typhoon-detail-enname" id="typhoonDetailEnname"></div>
+            <div class="typhoon-detail-meta" id="typhoonDetailMeta"></div>
+            <div class="typhoon-detail-badges" id="typhoonDetailBadges"></div>
+          </div>
+        </div>
+        <div class="typhoon-detail-section">
+          <h3 data-i18n="map.typhoon.timelineTitle">台风发展移动过程</h3>
+          <div class="typhoon-timeline" id="typhoonTimeline"></div>
+        </div>
+      </div>
+    </div>
+
     <div class="page" id="page-settings">
       <div class="settings-container">
         <div id="settings-menu">
@@ -1701,10 +2356,6 @@
               <span class="menu-card-icon icon-mask icon-threshold"></span>
               <span class="menu-card-name" data-i18n="settings.threshold">预警阈值设置</span>
             </button>
-            <button type="button" class="settings-menu-card" onclick="openSettingsGroup('geo')">
-              <span class="menu-card-icon icon-mask icon-geo"></span>
-              <span class="menu-card-name" data-i18n="settings.geo">地理位置与计算参数</span>
-            </button>
             <button type="button" class="settings-menu-card" id="settingsMenuMap" onclick="openSettingsGroup('map')">
               <span class="menu-card-icon map-icon-svg">
                 <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#60a5fa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -1712,7 +2363,7 @@
                   <path d="M9 4v14"/><path d="M15 6v14"/>
                 </svg>
               </span>
-              <span class="menu-card-name" data-i18n="settings.map">地图设置</span>
+              <span class="menu-card-name" data-i18n="settings.map">地理位置和地图设置</span>
             </button>
             <button type="button" class="settings-menu-card" onclick="openSettingsGroup('appearance')">
               <span class="menu-card-icon icon-mask icon-appearance"></span>
@@ -1742,13 +2393,13 @@
           <div class="settings-section-title" data-i18n="settings.dataSource">数据源设置</div>
           <div class="settings-row">
             <span class="settings-label" data-i18n="settings.eewSource">预警信息数据源</span>
-            <div class="settings-radio-group">
-              <label class="settings-radio-label"><input type="radio" name="eewSource" value="cenc" checked> <span data-i18n="settings.eewSource.cenc">中国地震台网</span></label>
-              <label class="settings-radio-label"><input type="radio" name="eewSource" value="sc"> <span data-i18n="settings.eewSource.sc">四川省地震局</span></label>
-              <label class="settings-radio-label"><input type="radio" name="eewSource" value="fj"> <span data-i18n="settings.eewSource.fj">福建省地震局</span></label>
-              <label class="settings-radio-label"><input type="radio" name="eewSource" value="cq"> <span data-i18n="settings.eewSource.cq">重庆市地震局</span></label>
-              <label class="settings-radio-label"><input type="radio" name="eewSource" value="jma"> <span data-i18n="settings.eewSource.jma">日本气象厅</span></label>
-            </div>
+            <select class="settings-select" id="eewSource">
+              <option value="cenc" data-i18n="settings.eewSource.cenc">中国地震台网</option>
+              <option value="sc" data-i18n="settings.eewSource.sc">四川省地震局</option>
+              <option value="fj" data-i18n="settings.eewSource.fj">福建省地震局</option>
+              <option value="cq" data-i18n="settings.eewSource.cq">重庆市地震局</option>
+              <option value="jma" data-i18n="settings.eewSource.jma">日本气象厅</option>
+            </select>
           </div>
           <div class="settings-row">
             <span class="settings-label" data-i18n="settings.eewCWA">额外接收中央气象署数据</span>
@@ -1756,9 +2407,15 @@
           </div>
           <div class="settings-row">
             <span class="settings-label" data-i18n="settings.eqSource">地震速报历史数据源</span>
-            <select class="settings-select" id="eqSource">
-              <option value="cenc" data-i18n="settings.eqSource.cenc">中国地震台网</option>
-              <option value="jma" data-i18n="settings.eqSource.jma">日本气象厅</option>
+            <div class="settings-radio-group">
+              <label class="settings-radio-label"><input type="checkbox" name="eqSources" value="cenc"> <span data-i18n="settings.eqSource.cenc">中国地震台网</span></label>
+              <label class="settings-radio-label"><input type="checkbox" name="eqSources" value="jma"> <span data-i18n="settings.eqSource.jma">日本气象厅</span></label>
+            </div>
+          </div>
+          <div class="settings-row">
+            <span class="settings-label" data-i18n="settings.typhoonSource">台风数据源</span>
+            <select class="settings-select" id="typhoonSource">
+              <option value="taifengshuo" data-i18n="settings.typhoonSource.taifengshuo">台风说 API（默认）</option>
             </select>
           </div>
         </div>
@@ -1790,7 +2447,7 @@
         <div class="settings-section" data-settings-group="threshold">
           <div class="settings-section-title" data-i18n="settings.threshold">预警阈值设置</div>
           <div class="settings-row">
-            <span class="settings-label" data-i18n="settings.minLocalIntensity">预警通知最小本地烈度</span>
+            <span class="settings-label" data-i18n="settings.minLocalIntensity">预警通知最小本地烈度/震度</span>
             <input type="number" class="settings-input" id="minLocalIntensity" value="0" min="0" max="10" step="0.1">
           </div>
           <div class="settings-row">
@@ -1798,7 +2455,7 @@
             <input type="number" class="settings-input" id="minEpicenterIntensity" value="0" min="0" max="10" step="0.1">
           </div>
           <div class="settings-row">
-            <span class="settings-label" data-i18n="settings.minEQIntensity">速报历史通知最小烈度</span>
+            <span class="settings-label" data-i18n="settings.minEQIntensity">速报历史通知最小烈度/震度</span>
             <input type="number" class="settings-input" id="minEQIntensity" value="0" min="0" max="10" step="0.1">
           </div>
           <div class="settings-row">
@@ -1806,13 +2463,13 @@
             <input type="number" class="settings-input" id="strongShakeIntensity" value="5" min="0" max="10" step="0.1">
           </div>
           <div class="settings-row">
-            <span class="settings-label" data-i18n="settings.criticalIntensity">地震预警强提醒烈度</span>
+            <span class="settings-label" data-i18n="settings.criticalIntensity">地震预警强提醒烈度/震度</span>
             <input type="number" class="settings-input" id="criticalIntensity" value="1" min="0" max="10" step="0.1">
           </div>
         </div>
 
-        <div class="settings-section" data-settings-group="geo">
-          <div class="settings-section-title" data-i18n="settings.geo">地理位置与计算参数</div>
+        <div class="settings-section" data-settings-group="map">
+          <div class="settings-section-title" data-i18n="settings.map">地理位置和地图设置</div>
           <div class="settings-row">
             <span class="settings-label" data-i18n="settings.autoLocate">自动获取定位（基于网络IP）</span>
             <div style="display: flex; align-items: center; gap: 10px;">
@@ -1829,22 +2486,6 @@
             <span class="settings-label" data-i18n="settings.userLongitude">所在地经度</span>
             <input type="number" class="settings-input" id="userLongitude" value="104.07" min="-180" max="180" step="0.01">
           </div>
-          <div class="settings-row">
-            <span class="settings-label" data-i18n="settings.pWaveSpeed">纵波速度(km/s)</span>
-            <input type="number" class="settings-input" id="pWaveSpeed" value="7" min="1" max="20" step="0.1">
-          </div>
-          <div class="settings-row">
-            <span class="settings-label" data-i18n="settings.sWaveSpeed">横波速度(km/s)</span>
-            <input type="number" class="settings-input" id="sWaveSpeed" value="4" min="1" max="20" step="0.1">
-          </div>
-          <div class="settings-row">
-            <span class="settings-label" data-i18n="settings.earthRadius">地球平均半径(km)</span>
-            <input type="number" class="settings-input" id="earthRadius" value="6371" min="6000" max="7000">
-          </div>
-        </div>
-
-        <div class="settings-section" data-settings-group="map">
-          <div class="settings-section-title" data-i18n="settings.map">地图设置</div>
           <div class="settings-row">
             <span class="settings-label" data-i18n="settings.mapEnabled">启用地图功能</span>
             <div class="settings-switch" id="mapEnabled" onclick="toggleSwitch('mapEnabled')"></div>
@@ -1894,6 +2535,14 @@
           <div class="settings-row">
             <span class="settings-label" data-i18n="settings.mapPageNotice">地图页显示主权标注声明</span>
             <div class="settings-switch" id="mapPageNotice" onclick="toggleSwitch('mapPageNotice')"></div>
+          </div>
+          <div class="settings-row">
+            <span class="settings-label" data-i18n="settings.typhoonEnabled">地图显示台风</span>
+            <div class="settings-switch" id="typhoonEnabled" onclick="toggleSwitch('typhoonEnabled')"></div>
+          </div>
+          <div class="settings-row">
+            <span class="settings-label" data-i18n="settings.terminatorEnabled">地图显示晨昏线</span>
+            <div class="settings-switch" id="terminatorEnabled" onclick="toggleSwitch('terminatorEnabled')"></div>
           </div>
           <div class="settings-row" id="mapDisclaimerRow" style="display:none;">
             <span></span>
@@ -1954,21 +2603,21 @@
             </div>
           </div>
           <div class="settings-row">
-            <span class="settings-label" data-i18n="settings.soundWeakShake">弱摇晃警报音(烈度2)</span>
+            <span class="settings-label" data-i18n="settings.soundWeakShake">弱摇晃警报音(烈度2 / 震度3)</span>
             <div class="sound-test-row">
               <input type="text" class="settings-input" id="soundWeakShake" value="" readonly>
               <button class="settings-button" onclick="testSound('weakshake')" data-i18n="settings.sound.test">测试</button>
             </div>
           </div>
           <div class="settings-row">
-            <span class="settings-label" data-i18n="settings.soundMidShake">中等摇晃警报音(烈度3)</span>
+            <span class="settings-label" data-i18n="settings.soundMidShake">中等摇晃警报音(烈度4 / 震度4)</span>
             <div class="sound-test-row">
               <input type="text" class="settings-input" id="soundMidShake" value="" readonly>
               <button class="settings-button" onclick="testSound('midshake')" data-i18n="settings.sound.test">测试</button>
             </div>
           </div>
           <div class="settings-row">
-            <span class="settings-label" data-i18n="settings.soundStrongShake">强烈摇晃警报音(烈度5)</span>
+            <span class="settings-label" data-i18n="settings.soundStrongShake">强烈摇晃警报音(烈度6 / 震度5弱)</span>
             <div class="sound-test-row">
               <input type="text" class="settings-input" id="soundStrongShake" value="" readonly>
               <button class="settings-button" onclick="testSound('strongshake')" data-i18n="settings.sound.test">测试</button>
@@ -2022,6 +2671,13 @@
             <div class="settings-switch" id="minimizeToTray" onclick="toggleSwitch('minimizeToTray')"></div>
           </div>
           <div class="settings-row">
+            <span class="settings-label" data-i18n="settings.checkUpdate">检查更新</span>
+            <div style="display: flex; align-items: center; gap: 10px;">
+              <span id="updateCheckStatus" style="font-size: 12px; color: #94a3b8;"></span>
+              <button class="settings-button" onclick="checkForUpdatesManually()" data-i18n="settings.checkUpdate.btn">检查更新</button>
+            </div>
+          </div>
+          <div class="settings-row">
             <span class="settings-label" data-i18n="settings.eewTest">预警测试</span>
             <div style="display: flex; gap: 10px;">
               <button class="settings-button" onclick="showEEWTestModal()" data-i18n="settings.eewTest.btn">测试预警</button>
@@ -2071,7 +2727,7 @@
               <pre class="push-preview push-preview-json">{
   "device_key": "你的Key「可在BarkAPP获取」",
   "title": "【LaQuake】",
-  "body": "紧急地震预警！{FZSK}{ZZMC}发生{ZHENJI}级地震。预估本地烈度{YGLD}度，横波将于{TIME}秒后到达。预估有{YHCD}，请遵循{BXJY}.来自中国地震预警网。",
+  "body": "紧急地震预警！{FZSK}{ZZMC}发生{ZHENJI}级地震。预估本地烈度/震度{YGLD}，横波将于{TIME}秒后到达。{YHCD}，{BXJY}。来自{LY}。",
   "level": "critical",
   "sound": "alarm",
   "volume": 10
@@ -2110,11 +2766,12 @@
                 <button type="button" class="push-var-chip" onclick="insertPushVar('{TIME}')">{TIME}</button>
                 <button type="button" class="push-var-chip" onclick="insertPushVar('{YHCD}')">{YHCD}</button>
                 <button type="button" class="push-var-chip" onclick="insertPushVar('{BXJY}')">{BXJY}</button>
+                <button type="button" class="push-var-chip" onclick="insertPushVar('{LY}')">{LY}</button>
               </div>
             </div>
             <div class="settings-row">
               <span class="settings-label" data-i18n="push.varMeaning">变量说明</span>
-              <div class="push-hint" data-i18n="push.varMeaning.text">{TITLE}标题 {BODY}固定正文 {FZSK}发震时刻 {ZZMC}震中名称 {ZHENJI}震级 {LIEDU}震中烈度 {YGLD}预估本地烈度 {ZZJ}震中距km {TIME}横波到达秒数 {YHCD}摇晃程度 {BXJY}避险建议</div>
+              <div class="push-hint" data-i18n="push.varMeaning.text">{TITLE}标题 {BODY}固定正文 {FZSK}发震时刻 {ZZMC}震中名称 {ZHENJI}震级 {LIEDU}震中烈度/震度 {YGLD}预估本地烈度/震度 {ZZJ}震中距km {TIME}横波到达秒数 {YHCD}摇晃程度 {BXJY}避险建议 {LY}数据来源</div>
             </div>
           </div>
 
@@ -2229,6 +2886,24 @@
     </div>
   </div>
 
+  <div class="modal-overlay update-modal-overlay" id="updateModal">
+    <div class="update-modal">
+      <div class="update-modal-head">
+        <div class="update-modal-heading">
+          <div class="update-modal-title" data-i18n="update.title">检测到LaQuake新版本</div>
+        </div>
+        <div class="update-modal-version" id="updateModalVersion">V--</div>
+      </div>
+      <div class="update-modal-meta" id="updateModalMeta"></div>
+      <div class="update-modal-body" id="updateModalBody"></div>
+      <div class="update-modal-actions">
+        <button type="button" class="update-btn ghost" onclick="closeUpdateModal()" data-i18n="update.cancel">本次取消</button>
+        <button type="button" class="update-btn ghost" onclick="ignoreUpdateVersion()" data-i18n="update.ignore">该版本不再提醒</button>
+        <button type="button" class="update-btn primary" onclick="openUpdatePage()" data-i18n="update.download">前往 GitHub 下载</button>
+      </div>
+    </div>
+  </div>
+
   <div class="nav-bar">
     <div class="nav-blob" id="navBlob"></div>
     <div class="nav-item active" id="nav-eew" onclick="switchPage('eew')">
@@ -2337,6 +3012,7 @@
     </div>
   </div>
 
+  <script src="vendor/china-cities.js"></script>
   <script src="vendor/leaflet/leaflet.js"></script>
   <script src="src/map.js"></script>
   <script src="renderer.js"></script>

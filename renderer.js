@@ -163,6 +163,9 @@ function changeLanguage(lang) {
   settings.language = lang;
   persistSetting({ language: lang });
   translatePage();
+  try {
+    if (window.SeismicMap && window.SeismicMap.clearI18nCache) window.SeismicMap.clearI18nCache();
+  } catch (error) {}
   if (currentPage === 'eew') {
     loadEEWHistory();
   } else if (currentPage === 'eq') {
@@ -170,6 +173,8 @@ function changeLanguage(lang) {
   } else if (currentPage === 'map' && mapPageInited) {
     renderMapSidebar();
     updateWaveStatus();
+    renderTyphoonPanel();
+    applyMapOverlays();
   }
 }
 
@@ -213,11 +218,19 @@ function loadSettings() {
   }
 }
 
+function getEqSourcesFromSettings() {
+  const raw = settings.eqSources;
+  const list = Array.isArray(raw) && raw.length ? raw : [settings.eqSource || 'cenc'];
+  return [...new Set(list.filter((value) => value === 'cenc' || value === 'jma'))];
+}
+
 function applySettings() {
-  const eewSource = settings.eewSource || 'cenc';
-  const radio = document.querySelector(`input[name="eewSource"][value="${eewSource}"]`);
-  if (radio) radio.checked = true;
-  document.getElementById('eqSource').value = settings.eqSource || 'cenc';
+  const eewSourceEl = document.getElementById('eewSource');
+  if (eewSourceEl) eewSourceEl.value = settings.eewSource || 'cenc';
+  const eqSources = getEqSourcesFromSettings();
+  document.querySelectorAll('input[name="eqSources"]').forEach((box) => {
+    box.checked = eqSources.includes(box.value);
+  });
   document.getElementById('eewPollInterval').value = (settings.eewPollInterval || 1000) / 1000;
   document.getElementById('eewCount').value = settings.eewCount || 10;
   document.getElementById('eqPollInterval').value = (settings.eqPollInterval || 5000) / 1000;
@@ -231,9 +244,6 @@ function applySettings() {
   document.getElementById('criticalIntensity').value = settings.criticalIntensity || 1;
   document.getElementById('userLatitude').value = settings.userLatitude || 30.67;
   document.getElementById('userLongitude').value = settings.userLongitude || 104.07;
-  document.getElementById('pWaveSpeed').value = settings.pWaveSpeed || 7;
-  document.getElementById('sWaveSpeed').value = settings.sWaveSpeed || 4;
-  document.getElementById('earthRadius').value = settings.earthRadius || 6371;
 
   const mapKeys = settings.mapApiKeys || {};
   toggleSwitchState('mapEnabled', settings.mapEnabled !== false);
@@ -248,6 +258,10 @@ function applySettings() {
   document.getElementById('mapKeyMapbox').value = mapKeys.mapbox || '';
   document.getElementById('mapKeyGoogle').value = mapKeys.google || '';
   toggleSwitchState('mapPageNotice', settings.mapPageNotice !== false);
+  toggleSwitchState('typhoonEnabled', settings.typhoonEnabled !== false);
+  toggleSwitchState('terminatorEnabled', settings.terminatorEnabled === true);
+  const typhoonSourceEl = document.getElementById('typhoonSource');
+  if (typhoonSourceEl) typhoonSourceEl.value = settings.typhoonSource || 'taifengshuo';
   onMapProviderChange();
 
   toggleSwitchState('autoStart', getActualAutoStartState());
@@ -260,6 +274,7 @@ function applySettings() {
   toggleSwitchState('floatingNav', settings.floatingNav || false);
   applyAppearance();
   updateMapSovereigntyNotice();
+  updateTyphoonAvailability();
 
   document.getElementById('aiDomain').value = settings.aiDomain || '';
   document.getElementById('aiApiKey').value = settings.aiApiKey || '';
@@ -367,7 +382,32 @@ function setupEventListeners() {
     }
   });
   
+  // 自动检查更新：主进程在启动时与每 3 天推送一次结果
+  if (window.electronAPI.onUpdateAvailable) {
+    window.electronAPI.onUpdateAvailable((result) => {
+      if (!result || !result.hasUpdate) return;
+      const modal = document.getElementById('updateModal');
+      if (modal && modal.classList.contains('show')) return;
+      showUpdateModal(result);
+    });
+  }
+
+  // 更新弹窗：点击遮罩关闭；更新日志内的链接交给系统浏览器打开
+  const updateModalEl = document.getElementById('updateModal');
+  if (updateModalEl) {
+    updateModalEl.addEventListener('click', (event) => {
+      if (event.target === updateModalEl) closeUpdateModal();
+    });
+  }
+
   document.addEventListener('click', (e) => {
+    const markdownLink = e.target.closest && e.target.closest('a.md-link');
+    if (markdownLink) {
+      e.preventDefault();
+      const href = markdownLink.getAttribute('href');
+      if (href) window.electronAPI.openExternal(href);
+      return;
+    }
     const sidebarItem = e.target.closest('.map-sidebar-item');
     if (sidebarItem) {
       const index = parseInt(sidebarItem.dataset.index);
@@ -522,13 +562,65 @@ function getEpicenterInfo(item) {
     return { display: raw, value: value === null ? 0 : value };
   }
   const estimated = item._epicenterIntensity;
-  const num = estimated === undefined || estimated === null ? 0 : Number(estimated);
-  return { display: num, value: isNaN(num) ? 0 : num };
+  const num = estimated === undefined || estimated === null ? null : Number(estimated);
+  if (num === null || isNaN(num)) return { display: '—', value: 0 };
+  return { display: shindoLabel(num), value: num };
 }
 
 function getLocalIntensity(item) {
+  // 未知烈度返回 null（展示为“—”），不能用 0 冒充“无感”
   const value = parseFloat(item._localIntensity);
-  return isNaN(value) ? 0 : value;
+  return isNaN(value) ? null : value;
+}
+
+function isJpItem(item) {
+  return !!(item && item._intRegion === 'jp');
+}
+
+// JMA 震度阶级（5弱/5強/6弱/6強…）
+function shindoLabel(value) {
+  const v = Number(value);
+  if (isNaN(v)) return '—';
+  if (v < 0.5) return '0';
+  if (v < 1.5) return '1';
+  if (v < 2.5) return '2';
+  if (v < 3.5) return '3';
+  if (v < 4.5) return '4';
+  if (v < 5.0) return '5弱';
+  if (v < 5.5) return '5強';
+  if (v < 6.0) return '6弱';
+  if (v < 6.5) return '6強';
+  return '7';
+}
+
+function formatIntensityByItem(item, value) {
+  if (value === null || value === undefined || isNaN(value)) return '—';
+  const num = Number(value);
+  if (isJpItem(item)) return shindoLabel(num);
+  return Number.isInteger(num) ? String(num) : num.toFixed(1);
+}
+
+// CSIS 与 JMA 震度的危险/警戒阈值不同
+function getIntensityThresholds(item) {
+  return isJpItem(item)
+    ? { danger: 4.75, warning: 3.5 }
+    : { danger: 5, warning: 3 };
+}
+
+function getLocalIntensityLabel(item) {
+  return isJpItem(item) ? t('label.localShindo') : t('label.localIntensity');
+}
+
+function getEpicenterIntensityLabel(item) {
+  return isJpItem(item) ? t('label.epicenterShindo') : t('label.epicenterIntensity');
+}
+
+function getIntensityDisplayColor(item, epicenter) {
+  if (!epicenter || epicenter.display === '—') return '#64748b';
+  if (window.SeismicMap) {
+    return window.SeismicMap.intensityColor(epicenter.value, isJpItem(item));
+  }
+  return severityColor(epicenter.value);
 }
 
 function renderEEWList(data) {
@@ -561,21 +653,25 @@ function renderEEWList(data) {
     const originTime = item.OriginTime || item.origin_time || '';
     const depth = item.Depth || item.depth || '';
 
+    const thresholds = getIntensityThresholds(item);
     let severity = '';
-    if (localIntensity >= 5) severity = 'danger';
-    else if (localIntensity >= 3) severity = 'warning';
-    else if (epicenter.value >= 5) severity = 'warning';
+    if (localIntensity !== null && localIntensity >= thresholds.danger) severity = 'danger';
+    else if ((localIntensity !== null && localIntensity >= thresholds.warning) ||
+      epicenter.value >= thresholds.danger) severity = 'warning';
 
     return `
       <div class="list-item ${severity}" data-type="eew" data-index="${data.indexOf(item)}">
         <div class="list-item-header">
           <span class="list-item-title">${hypocenter} ${reportCount > 1 ? t('eew.reportCount', reportCount) : ''}</span>
-          <span class="list-item-time">${formatTime(originTime)}</span>
+          <div class="list-item-timebox">
+            <span class="list-item-time">${formatTime(originTime)}</span>
+            <span class="list-item-intensity-label">${getEpicenterIntensityLabel(item)}</span>
+            <span class="list-item-intensity" style="color:${getIntensityDisplayColor(item, epicenter)}">${epicenter.display}</span>
+          </div>
         </div>
         <div class="list-item-info">
           <span>${t('label.magnitude')}: ${magnitude}</span>
-          <span>${t('label.localIntensity')}: ${localIntensity.toFixed(1)}</span>
-          <span>${t('label.epicenterIntensity')}: ${epicenter.display}</span>
+          <span>${getLocalIntensityLabel(item)}: ${formatIntensityByItem(item, localIntensity)}</span>
           <span>${t('label.reportNum')}: ${reportNum}</span>
           ${depth !== undefined && depth !== null && depth !== '' ? `<span>${t('label.depth')}: ${depth}km</span>` : ''}
         </div>
@@ -610,20 +706,24 @@ function renderEQList(data) {
     const eqType = item.type || item.Type || '';
     const time = item.time || item.Time || '';
 
+    const thresholds = getIntensityThresholds(item);
     let severity = '';
-    if (localIntensity >= 5 || epicenter.value >= 5) severity = 'danger';
-    else if (localIntensity >= 3 || epicenter.value >= 3) severity = 'warning';
+    if ((localIntensity !== null && localIntensity >= thresholds.danger) || epicenter.value >= thresholds.danger) severity = 'danger';
+    else if ((localIntensity !== null && localIntensity >= thresholds.warning) || epicenter.value >= thresholds.warning) severity = 'warning';
 
     return `
       <div class="list-item ${severity}" data-type="eq" data-index="${data.indexOf(item)}">
         <div class="list-item-header">
           <span class="list-item-title">${location}</span>
-          <span class="list-item-time">${formatTime(time)}</span>
+          <div class="list-item-timebox">
+            <span class="list-item-time">${formatTime(time)}</span>
+            <span class="list-item-intensity-label">${getEpicenterIntensityLabel(item)}</span>
+            <span class="list-item-intensity" style="color:${getIntensityDisplayColor(item, epicenter)}">${epicenter.display}</span>
+          </div>
         </div>
         <div class="list-item-info">
           <span>${t('label.magnitude')}: ${magnitude}</span>
-          <span>${t('label.localIntensity')}: ${localIntensity.toFixed(1)}</span>
-          <span>${t('label.epicenterIntensity')}: ${epicenter.display}</span>
+          <span>${getLocalIntensityLabel(item)}: ${formatIntensityByItem(item, localIntensity)}</span>
           ${depth ? `<span>${t('label.depth')}: ${depth}</span>` : ''}
           ${eqType ? `<span>${t('eq.type')}: ${eqType === 'automatic' || eqType === 'Automatic' ? t('eq.type.auto') : t('eq.type.formal')}</span>` : ''}
         </div>
@@ -684,6 +784,12 @@ function goBack() {
     navItems[navMap[currentPage]].classList.add('active');
   }
   updateNavBlob(document.body.classList.contains('floating-nav'));
+  // 从二级页返回地图页时重算尺寸，并恢复台风 / 晨昏线图层
+  if (currentPage === 'map' && mapPageInited && mainMapCtrl) {
+    updateTyphoonAvailability();
+    applyMapOverlays();
+    setTimeout(() => { if (mainMapCtrl) mainMapCtrl.invalidate(); }, 60);
+  }
 }
 
 function getTimeInSeconds(timeStr) {
@@ -761,12 +867,16 @@ function renderDetail(type, item) {
   const overviewDistance = mainData._distance !== undefined ? mainData._distance.toFixed(1) : (mainData.distance || '0');
   const overviewLocalIntensity = getLocalIntensity(mainData);
   const overviewEpicenter = getEpicenterInfo(mainData);
-  const overviewIntensity = overviewLocalIntensity > 0 ? overviewLocalIntensity : overviewEpicenter.value;
+  // 本地与震中烈度都未知时不展示 0
+  const overviewIntensity = overviewLocalIntensity !== null && overviewLocalIntensity > 0
+    ? overviewLocalIntensity
+    : (overviewEpicenter.display === '—' ? null : overviewEpicenter.value);
 
   document.getElementById('overview-location').textContent = overviewLocation;
   document.getElementById('overview-magnitude').textContent = overviewMagnitude;
   document.getElementById('overview-distance').textContent = overviewDistance;
-  document.getElementById('overview-intensity').textContent = Number.isInteger(overviewIntensity) ? overviewIntensity.toString() : overviewIntensity.toFixed(1);
+  document.getElementById('overview-intensity').textContent =
+    formatIntensityByItem(mainData, overviewIntensity);
   
   const eewSection = document.getElementById('detail-eew-section');
   const eqSection = document.getElementById('detail-eq-section');
@@ -776,10 +886,11 @@ function renderDetail(type, item) {
     document.getElementById('detail-eew-list').innerHTML = relatedEEW.map(eew => {
       const localIntensity = getLocalIntensity(eew);
       const epicenter = getEpicenterInfo(eew);
+      const thresholds = getIntensityThresholds(eew);
       let severity = '';
-      if (localIntensity >= 5) severity = 'danger';
-      else if (localIntensity >= 3) severity = 'warning';
-      else if (epicenter.value >= 5) severity = 'warning';
+      if (localIntensity !== null && localIntensity >= thresholds.danger) severity = 'danger';
+      else if ((localIntensity !== null && localIntensity >= thresholds.warning) ||
+        epicenter.value >= thresholds.danger) severity = 'warning';
       
       return `
         <div class="detail-item ${severity}">
@@ -787,8 +898,8 @@ function renderDetail(type, item) {
           <div class="detail-item-time">${t('label.originTime')}: ${formatTime(eew.OriginTime || eew.origin_time || '')} | ${t('label.reportTime')}: ${formatTime(eew.ReportTime || eew.report_time || '')}</div>
           <div class="detail-info-grid">
             <div class="detail-info-item"><label>${t('label.magnitude')}:</label><value>${eew.Magnitude || eew.magnitude || eew.Magunitude || '0'}</value></div>
-            <div class="detail-info-item"><label>${t('label.epicenterIntensity')}:</label><value>${epicenter.display}</value></div>
-            <div class="detail-info-item"><label>${t('label.localIntensity')}:</label><value>${localIntensity.toFixed(1)}</value></div>
+            <div class="detail-info-item"><label>${getEpicenterIntensityLabel(eew)}:</label><value>${epicenter.display}</value></div>
+            <div class="detail-info-item"><label>${getLocalIntensityLabel(eew)}:</label><value>${formatIntensityByItem(eew, localIntensity)}</value></div>
             <div class="detail-info-item"><label>${t('label.depth')}:</label><value>${eew.Depth || eew.depth || t('label.unknown')}km</value></div>
             <div class="detail-info-item"><label>${t('label.latitude')}:</label><value>${eew.Latitude || eew.latitude || t('label.unknown')}</value></div>
             <div class="detail-info-item"><label>${t('label.longitude')}:</label><value>${eew.Longitude || eew.longitude || t('label.unknown')}</value></div>
@@ -807,9 +918,10 @@ function renderDetail(type, item) {
     document.getElementById('detail-eq-list').innerHTML = relatedEQ.map(eq => {
       const localIntensity = getLocalIntensity(eq);
       const epicenter = getEpicenterInfo(eq);
+      const thresholds = getIntensityThresholds(eq);
       let severity = '';
-      if (localIntensity >= 5 || epicenter.value >= 5) severity = 'danger';
-      else if (localIntensity >= 3 || epicenter.value >= 3) severity = 'warning';
+      if ((localIntensity !== null && localIntensity >= thresholds.danger) || epicenter.value >= thresholds.danger) severity = 'danger';
+      else if ((localIntensity !== null && localIntensity >= thresholds.warning) || epicenter.value >= thresholds.warning) severity = 'warning';
       
       return `
         <div class="detail-item ${severity}">
@@ -817,8 +929,8 @@ function renderDetail(type, item) {
           <div class="detail-item-time">${t('label.originTime')}: ${formatTime(eq.time || eq.Time || '')}</div>
           <div class="detail-info-grid">
             <div class="detail-info-item"><label>${t('label.magnitude')}:</label><value>${eq.magnitude || eq.Magnitude || '0'}</value></div>
-            <div class="detail-info-item"><label>${t('label.epicenterIntensity')}:</label><value>${epicenter.display}</value></div>
-            <div class="detail-info-item"><label>${t('label.localIntensity')}:</label><value>${localIntensity.toFixed(1)}</value></div>
+            <div class="detail-info-item"><label>${getEpicenterIntensityLabel(eq)}:</label><value>${epicenter.display}</value></div>
+            <div class="detail-info-item"><label>${getLocalIntensityLabel(eq)}:</label><value>${formatIntensityByItem(eq, localIntensity)}</value></div>
             <div class="detail-info-item"><label>${t('label.depth')}:</label><value>${eq.depth || eq.Depth || t('label.unknown')}km</value></div>
             <div class="detail-info-item"><label>${t('label.latitude')}:</label><value>${eq.latitude || eq.Latitude || t('label.unknown')}</value></div>
             <div class="detail-info-item"><label>${t('label.longitude')}:</label><value>${eq.longitude || eq.Longitude || t('label.unknown')}</value></div>
@@ -937,8 +1049,12 @@ function toggleSwitch(id) {
     updateNavLayout();
   } else if (id === 'mapPageNotice') {
     updateMapSovereigntyNotice();
+  } else if (id === 'typhoonEnabled' || id === 'terminatorEnabled') {
+    updateTyphoonAvailability();
+    applyMapOverlays();
   } else if (['mapEnabled', 'mapPageEnabled', 'mapDetailEnabled', 'mapAlertEnabled'].includes(id)) {
     updateMapToggleStates();
+    updateTyphoonAvailability();
     applyMapFeatureToggles();
   }
 }
@@ -978,10 +1094,7 @@ const LIVE_NUMBER_FIELDS = [
   { id: 'strongShakeIntensity', key: 'strongShakeIntensity', parse: parseFloat },
   { id: 'criticalIntensity', key: 'criticalIntensity', parse: parseFloat },
   { id: 'userLatitude', key: 'userLatitude', parse: parseFloat, after: onUserGeoFieldChanged },
-  { id: 'userLongitude', key: 'userLongitude', parse: parseFloat, after: onUserGeoFieldChanged },
-  { id: 'pWaveSpeed', key: 'pWaveSpeed', parse: parseFloat },
-  { id: 'sWaveSpeed', key: 'sWaveSpeed', parse: parseFloat },
-  { id: 'earthRadius', key: 'earthRadius', parse: parseInt }
+  { id: 'userLongitude', key: 'userLongitude', parse: parseFloat, after: onUserGeoFieldChanged }
 ];
 
 // 文本型设置：trim=false 保留首尾空白（JSON 模板），长文本延长防抖
@@ -1033,6 +1146,23 @@ function bindRadioLive(name, key, after) {
       settings[key] = value;
       persistSetting({ [key]: value });
       if (after) after(value);
+    });
+  });
+}
+
+function bindEqSourceChecks() {
+  const boxes = document.querySelectorAll('input[name="eqSources"]');
+  if (!boxes.length) return;
+  boxes.forEach((box) => {
+    box.addEventListener('change', () => {
+      let values = Array.from(boxes).filter((item) => item.checked).map((item) => item.value);
+      if (values.length === 0) {
+        // 至少保留一个速报数据源
+        box.checked = true;
+        values = [box.value];
+      }
+      settings.eqSources = values;
+      persistSetting({ eqSources: values });
     });
   });
 }
@@ -1095,14 +1225,20 @@ function bindLiveSettings() {
   });
 
   // 下拉选择
-  bindSelectLive('eqSource', 'eqSource');
+  bindSelectLive('eewSource', 'eewSource');
+  bindEqSourceChecks();
+  bindSelectLive('typhoonSource', 'typhoonSource', () => {
+    typhoonLoadStamp = 0;
+    activeTyphoons = [];
+    typhoonAutoFitted = false;
+    refreshTyphoonData(true);
+  });
   bindSelectLive('mapProvider', 'mapProvider', () => {
     onMapProviderChange();
     applySettingsToMaps();
   });
 
-  // 单选组：预警数据源（后端每次轮询实时读取）、标题栏样式（即时预览+持久化）
-  bindRadioLive('eewSource', 'eewSource');
+  // 单选组：标题栏样式（即时预览+持久化）
   bindRadioLive('titleBarStyle', 'titleBarStyle', () => applyAppearance());
 }
 
@@ -1179,6 +1315,46 @@ let mapStatusTimer = null;
 let mapReportsSig = '';
 let mapSidebarSig = '';
 let mapStaticEewId = null;
+let mapSidebarCollapsed = false;
+// 台风数据与列表面板
+let activeTyphoons = [];
+let typhoonPanelOpen = false;
+let typhoonLoadStamp = 0;
+let typhoonRefreshTimer = null;
+let typhoonHistoryYears = [];
+let typhoonHistoryData = [];
+let typhoonDetailCtrl = null;
+let currentTyphoonDetail = null;
+let typhoonDetailCode = null;
+let typhoonAutoFitted = false;
+let selectedHistoryTyphoon = null;
+
+function escapeHtml(value) {
+  return String(value === undefined || value === null ? '' : value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function applyMapSidebarState() {
+  const bar = document.querySelector('.map-sidebar');
+  if (bar) bar.classList.toggle('collapsed', mapSidebarCollapsed);
+  const btn = document.getElementById('mapSidebarToggle');
+  if (btn) btn.classList.toggle('collapsed', mapSidebarCollapsed);
+}
+
+function toggleMapSidebar() {
+  mapSidebarCollapsed = !mapSidebarCollapsed;
+  applyMapSidebarState();
+  // 台风列表仅在收起态提供展开键，展开侧栏时同步关闭面板
+  if (!mapSidebarCollapsed) toggleTyphoonPanel(false);
+  // 侧栏宽度动画结束后让 Leaflet 重新计算地图尺寸
+  setTimeout(() => {
+    if (mainMapCtrl) mainMapCtrl.invalidate();
+  }, 240);
+}
 
 function getMapSettings() {
   try {
@@ -1262,6 +1438,9 @@ function openMapPage() {
   if (!isMapPageEnabled()) {
     showMapPagePlaceholder(true);
     renderMapSidebar();
+    applyMapSidebarState();
+    updateTyphoonAvailability();
+    toggleTyphoonPanel(false);
     return;
   }
   showMapPagePlaceholder(false);
@@ -1272,6 +1451,10 @@ function openMapPage() {
   } else if (mainMapCtrl) {
     refreshMapReports();
     renderMapSidebar();
+    applyMapSidebarState();
+    updateTyphoonAvailability();
+    applyMapOverlays();
+    refreshTyphoonData();
     // 从关闭态恢复时，若实时预警仍在波形窗口内则恢复 P/S 波渲染
     if (liveAlertPayload && isLiveAlertRecent(liveAlertPayload)) {
       renderLiveWarning(liveAlertPayload, false);
@@ -1303,11 +1486,15 @@ function initMapPage() {
   const s = getMapSettings();
   mainMapCtrl = window.SeismicMap.create(document.getElementById('mainSeismicMap'), s);
   mainMapCtrl.showUser(Number(s.userLatitude), Number(s.userLongitude));
+  applyMapSidebarState();
   mapReportsSig = '';
   mapSidebarSig = '';
   mapStaticEewId = null;
   refreshMapReports();
   renderMapSidebar();
+  updateTyphoonAvailability();
+  applyMapOverlays();
+  refreshTyphoonData();
   if (liveAlertPayload && isLiveAlertRecent(liveAlertPayload)) {
     mapStaticEewId = '__live__';
     renderLiveWarning(liveAlertPayload, false);
@@ -1317,6 +1504,11 @@ function initMapPage() {
   }
   setTimeout(() => { if (mainMapCtrl) mainMapCtrl.invalidate(); }, 60);
   if (!mapStatusTimer) mapStatusTimer = setInterval(updateWaveStatus, 250);
+  if (!typhoonRefreshTimer) {
+    typhoonRefreshTimer = setInterval(() => {
+      if (currentPage === 'map' && mapPageInited) refreshTyphoonData(true);
+    }, 10 * 60 * 1000);
+  }
 }
 
 function refreshMapReports() {
@@ -1366,17 +1558,365 @@ function renderMapSidebar() {
     const location = item.location || item.placeName || item.place_name || item.Location || t('detail.unknown');
     const magnitude = item.magnitude || item.Magnitude || '0';
     const epicenter = getEpicenterInfo(item);
-    const color = severityColor(epicenter.value);
+    const color = getIntensityDisplayColor(item, epicenter);
     return `
-      <div class="map-sidebar-item" data-index="${index}" style="border-left-color:${color};">
-        <div class="msi-title">${location}</div>
-        <div class="msi-meta">
-          <span>${formatTime(item.time || item.Time || '')}</span>
-          <span>M${magnitude}</span>
+      <div class="map-sidebar-item" data-index="${index}">
+        <div class="msi-main">
+          <div class="msi-title">${location}</div>
+          <div class="msi-meta">
+            <span>${formatTime(item.time || item.Time || '')}</span>
+            <span>M${magnitude}</span>
+          </div>
+        </div>
+        <div class="msi-intensity" style="color:${color};">${epicenter.display}</div>
+      </div>
+    `;
+  }).join('');
+}
+
+/* ==================== 台风功能 ==================== */
+
+// 台风显示受“地图功能总开关 + 地图页开关 + 台风显示开关”共同控制
+function isTyphoonFeatureEnabled() {
+  return settings.typhoonEnabled !== false && isMapGlobalEnabled() && isMapPageEnabled();
+}
+
+function updateTyphoonAvailability() {
+  const btn = document.getElementById('mapTyphoonToggle');
+  if (btn) btn.style.display = isTyphoonFeatureEnabled() ? '' : 'none';
+  if (!isTyphoonFeatureEnabled()) toggleTyphoonPanel(false);
+}
+
+function toggleTyphoonPanel(force) {
+  const panel = document.getElementById('mapTyphoonPanel');
+  const btn = document.getElementById('mapTyphoonToggle');
+  const next = typeof force === 'boolean' ? force : !typhoonPanelOpen;
+  typhoonPanelOpen = next && isTyphoonFeatureEnabled();
+  if (panel) panel.classList.toggle('open', typhoonPanelOpen);
+  if (btn) btn.classList.toggle('active', typhoonPanelOpen);
+  if (typhoonPanelOpen) {
+    // 重新打开面板时回到活跃台风视图
+    selectedHistoryTyphoon = null;
+    loadTyphoonHistoryYears();
+    refreshTyphoonData(true);
+    renderTyphoonPanel();
+    applyMapOverlays();
+    if (mainMapCtrl) setTimeout(() => mainMapCtrl.invalidate(), 60);
+  }
+}
+
+// 活跃台风数据缓存 5 分钟，避免频繁请求台风说 API
+async function refreshTyphoonData(force) {
+  if (!isTyphoonFeatureEnabled() || !window.electronAPI.getTyphoons) return;
+  if ((settings.typhoonSource || 'taifengshuo') !== 'taifengshuo') return;
+  const now = Date.now();
+  if (!force && now - typhoonLoadStamp < 5 * 60 * 1000) return;
+  typhoonLoadStamp = now;
+  try {
+    const list = await window.electronAPI.getTyphoons();
+    if (Array.isArray(list)) activeTyphoons = list;
+  } catch (error) {
+    // 请求失败时保留上一次成功数据，避免地图图层突然清空
+  }
+  renderTyphoonPanel();
+  applyMapOverlays();
+  // 首次拿到活跃台风时定位到西北太平洋（有实时预警时不打断预警视图）
+  if (!typhoonAutoFitted && activeTyphoons.length && currentPage === 'map' && mainMapCtrl &&
+    !(liveAlertPayload && isLiveAlertRecent(liveAlertPayload))) {
+    typhoonAutoFitted = true;
+    mainMapCtrl.fitTyphoons(activeTyphoons);
+  }
+}
+
+// 把台风 / 晨昏线设置应用到地图页
+function applyMapOverlays() {
+  if (!mainMapCtrl) return;
+  mainMapCtrl.setTerminator(!!settings.terminatorEnabled);
+  if (settings.typhoonEnabled !== false && mainMapCtrl.showTyphoons) {
+    if (selectedHistoryTyphoon) {
+      mainMapCtrl.showTyphoonDetail(selectedHistoryTyphoon);
+    } else {
+      mainMapCtrl.showTyphoons(activeTyphoons);
+    }
+  } else if (mainMapCtrl.clearTyphoons) {
+    mainMapCtrl.clearTyphoons();
+  }
+}
+
+function typhoonCategoryOf(point) {
+  if (window.SeismicMap && window.SeismicMap.typhoonCategory) {
+    return window.SeismicMap.typhoonCategory(point || {});
+  }
+  return { key: 'TS', label: '热带风暴', min: 17.2, max: 24.5 };
+}
+
+function typhoonColorOf(point) {
+  if (window.SeismicMap && window.SeismicMap.typhoonColor) {
+    return window.SeismicMap.typhoonColor(point || {});
+  }
+  return '#3aaa5b';
+}
+
+function formatTyphoonCode(code) {
+  const text = String(code || '');
+  if (/^\d{6}$/.test(text)) {
+    const year = text.slice(0, 4);
+    const seq = parseInt(text.slice(4), 10);
+    return `${year} 年第 ${seq} 号`;
+  }
+  return text;
+}
+
+function typhoonActiveItemHtml(typhoon) {
+  const points = Array.isArray(typhoon.points) ? typhoon.points : [];
+  const current = points.length ? points[points.length - 1] : {};
+  const cat = typhoonCategoryOf(current);
+  const color = typhoonColorOf(current);
+  const speed = Number(current.speed);
+  const name = typhoon.name || typhoon.enname || typhoon.code || '';
+  return `
+    <div class="mtp-item" onclick="openTyphoonDetail('${escapeHtml(String(typhoon.code || ''))}')">
+      <span class="mtp-dot" style="background:${color};"></span>
+      <div class="mtp-main">
+        <div class="mtp-name">${escapeHtml(name)}</div>
+        <div class="mtp-meta">${escapeHtml(String(typhoon.code || ''))} · ${escapeHtml(cat.label)}${current.time ? ' · ' + escapeHtml(current.time) : ''}</div>
+      </div>
+      <div class="mtp-speed">${isFinite(speed) ? speed + ' m/s' : '--'}</div>
+    </div>
+  `;
+}
+
+function typhoonHistoryItemHtml(typhoon) {
+  const cat = typhoonCategoryOf({ strong: typhoon.max_strong, speed: typhoon.max_speed });
+  const color = typhoonColorOf({ strong: typhoon.max_strong, speed: typhoon.max_speed });
+  const speed = Number(typhoon.max_speed);
+  const name = typhoon.name || typhoon.enname || typhoon.code || '';
+  const code = escapeHtml(String(typhoon.code || ''));
+  return `
+    <div class="mtp-item">
+      <span class="mtp-dot" style="background:${color};"></span>
+      <div class="mtp-main" onclick="showHistoryTyphoonOnMap('${code}')" style="cursor:pointer;">
+        <div class="mtp-name">${escapeHtml(name)}</div>
+        <div class="mtp-meta">${code} · ${escapeHtml(cat.label)}${typhoon.start_time ? ' · ' + escapeHtml(typhoon.start_time) : ''}</div>
+      </div>
+      <div class="mtp-speed">${isFinite(speed) ? speed + ' m/s' : '--'}</div>
+      <button type="button" class="mtp-detail-btn" onclick="event.stopPropagation(); openTyphoonDetail('${code}', true)" data-i18n-attr="title" data-i18n="map.typhoon.detailTitle" title="详情">›</button>
+    </div>
+  `;
+}
+
+// 历史台风：在地图上单独展示该台风的完整轨迹、当前位置、预测与风圈
+async function showHistoryTyphoonOnMap(code) {
+  if (!code || !mainMapCtrl) return;
+  let detail = null;
+  try {
+    detail = await window.electronAPI.getTyphoonDetail(code);
+  } catch (error) {
+    detail = null;
+  }
+  if (!detail) {
+    showToast(t('map.typhoon.detailFail'), 'error');
+    return;
+  }
+  selectedHistoryTyphoon = detail;
+  mainMapCtrl.showTyphoonDetail(detail);
+  toggleTyphoonPanel(false);
+  setTimeout(() => { if (mainMapCtrl) mainMapCtrl.invalidate(); }, 60);
+}
+
+function renderTyphoonPanel() {
+  const activeEl = document.getElementById('mapTyphoonActiveList');
+  if (activeEl) {
+    if (!activeTyphoons.length) {
+      activeEl.innerHTML = `<div class="mtp-empty">${escapeHtml(t('map.typhoon.noActive'))}</div>`;
+    } else {
+      activeEl.innerHTML = activeTyphoons.map(typhoonActiveItemHtml).join('');
+    }
+  }
+  renderTyphoonHistoryList();
+}
+
+function renderTyphoonHistoryList() {
+  const el = document.getElementById('mapTyphoonHistoryList');
+  if (!el) return;
+  const year = document.getElementById('typhoonHistoryYear');
+  if (!year || !year.value) {
+    el.innerHTML = `<div class="mtp-empty">${escapeHtml(t('map.typhoon.historyHint'))}</div>`;
+    return;
+  }
+  if (!typhoonHistoryData.length) {
+    el.innerHTML = `<div class="mtp-empty">${escapeHtml(t('map.typhoon.noHistory'))}</div>`;
+    return;
+  }
+  el.innerHTML = typhoonHistoryData.map(typhoonHistoryItemHtml).join('');
+}
+
+async function loadTyphoonHistoryYears() {
+  const select = document.getElementById('typhoonHistoryYear');
+  if (!select || typhoonHistoryYears.length || !window.electronAPI.getTyphoonHistoryYears) return;
+  try {
+    const list = await window.electronAPI.getTyphoonHistoryYears();
+    typhoonHistoryYears = (Array.isArray(list) ? list : [])
+      .map((item) => Number(item && item.year))
+      .filter((year) => Number.isFinite(year))
+      .sort((a, b) => b - a);
+  } catch (error) {
+    typhoonHistoryYears = [];
+  }
+  select.innerHTML = `<option value="">${escapeHtml(t('map.typhoon.chooseYear'))}</option>` +
+    typhoonHistoryYears.map((year) => `<option value="${year}">${year}</option>`).join('');
+}
+
+async function onTyphoonHistoryYearChange(year) {
+  const listEl = document.getElementById('mapTyphoonHistoryList');
+  typhoonHistoryData = [];
+  if (!year) {
+    renderTyphoonHistoryList();
+    return;
+  }
+  if (listEl) listEl.innerHTML = `<div class="mtp-empty">${escapeHtml(t('map.typhoon.loading'))}</div>`;
+  try {
+    typhoonHistoryData = await window.electronAPI.getTyphoonHistoryYear(year);
+  } catch (error) {
+    typhoonHistoryData = [];
+  }
+  renderTyphoonHistoryList();
+}
+
+async function openTyphoonDetail(code, keepHistory) {
+  if (!code || !window.electronAPI.getTyphoonDetail) return;
+  if (!keepHistory) {
+    // 从活跃台风进入详情：地图页恢复显示全部活跃台风
+    selectedHistoryTyphoon = null;
+  }
+  if (currentPage !== 'typhoon-detail') previousPage = currentPage;
+  currentPage = 'typhoon-detail';
+  document.querySelectorAll('.page').forEach((page) => page.classList.remove('active'));
+  const page = document.getElementById('page-typhoon-detail');
+  if (page) page.classList.add('active');
+  document.querySelectorAll('.nav-item').forEach((nav) => nav.classList.remove('active'));
+  const navMap = document.getElementById('nav-map');
+  if (navMap) navMap.classList.add('active');
+  updateNavBlob(document.body.classList.contains('floating-nav'));
+
+  typhoonDetailCode = code;
+  currentTyphoonDetail = null;
+  const nameEl = document.getElementById('typhoonDetailName');
+  const enEl = document.getElementById('typhoonDetailEnname');
+  const metaEl = document.getElementById('typhoonDetailMeta');
+  const badgeEl = document.getElementById('typhoonDetailBadges');
+  const timelineEl = document.getElementById('typhoonTimeline');
+  if (nameEl) nameEl.textContent = t('map.typhoon.loading');
+  if (enEl) enEl.textContent = '';
+  if (metaEl) metaEl.textContent = '';
+  if (badgeEl) badgeEl.innerHTML = '';
+  if (timelineEl) timelineEl.innerHTML = `<div class="mtp-empty">${escapeHtml(t('map.typhoon.loading'))}</div>`;
+
+  let detail = null;
+  try {
+    detail = await window.electronAPI.getTyphoonDetail(code);
+  } catch (error) {
+    detail = null;
+  }
+  if (typhoonDetailCode !== code) return;
+  if (!detail) {
+    showToast(t('map.typhoon.detailFail'), 'error');
+    goBack();
+    return;
+  }
+  currentTyphoonDetail = detail;
+  renderTyphoonDetail(detail);
+}
+
+function renderTyphoonDetail(typhoon) {
+  const points = Array.isArray(typhoon.points) ? typhoon.points : [];
+  const current = points.length ? points[points.length - 1] : {};
+  const cat = typhoonCategoryOf(current);
+  const color = typhoonColorOf(current);
+  const name = typhoon.name || typhoon.enname || typhoon.code || '--';
+
+  const nameEl = document.getElementById('typhoonDetailName');
+  const enEl = document.getElementById('typhoonDetailEnname');
+  const metaEl = document.getElementById('typhoonDetailMeta');
+  const badgeEl = document.getElementById('typhoonDetailBadges');
+  if (nameEl) nameEl.textContent = name;
+  if (enEl) enEl.textContent = typhoon.enname || '';
+  if (metaEl) {
+    const meta = [];
+    meta.push(`<span>${escapeHtml(t('map.typhoon.number'))} ${escapeHtml(formatTyphoonCode(typhoon.code))}</span>`);
+    const named = typhoon.startTime || (points.length ? points[0].time : '');
+    meta.push(`<span>${escapeHtml(t('map.typhoon.named'))} ${escapeHtml(named || '--')}</span>`);
+    if (Number.isFinite(Number(current.speed))) {
+      meta.push(`<span>${escapeHtml(t('map.typhoon.wind'))} ${Number(current.speed)} m/s${current.power ? '（' + current.power + ' 级）' : ''}</span>`);
+    }
+    if (Number.isFinite(Number(current.pressure)) && Number(current.pressure) > 0) {
+      meta.push(`<span>${escapeHtml(t('map.typhoon.pressure'))} ${Number(current.pressure)} hPa</span>`);
+    }
+    metaEl.innerHTML = meta.join('');
+  }
+  if (badgeEl) {
+    badgeEl.innerHTML =
+      `<span class="typhoon-badge" style="background:${color};">${escapeHtml(cat.label)}</span>` +
+      (typhoon.active === false
+        ? `<span class="typhoon-badge ghost">${escapeHtml(t('map.typhoon.archived'))}</span>`
+        : `<span class="typhoon-badge ghost">${escapeHtml(t('map.typhoon.active'))}</span>`);
+  }
+
+  renderTyphoonTimeline(points, color);
+  renderTyphoonDetailMap(typhoon);
+}
+
+function renderTyphoonTimeline(points, defaultColor) {
+  const el = document.getElementById('typhoonTimeline');
+  if (!el) return;
+  if (!points.length) {
+    el.innerHTML = `<div class="mtp-empty">${escapeHtml(t('map.typhoon.noTrack'))}</div>`;
+    return;
+  }
+  el.innerHTML = points.map((point, index) => {
+    const cat = typhoonCategoryOf(point);
+    const color = typhoonColorOf(point) || defaultColor;
+    const isCurrent = index === points.length - 1;
+    const parts = [];
+    if (Number.isFinite(Number(point.speed))) {
+      parts.push(`${escapeHtml(t('map.typhoon.wind'))} ${Number(point.speed)} m/s${point.power ? '（' + point.power + ' 级）' : ''}`);
+    }
+    if (Number.isFinite(Number(point.pressure)) && Number(point.pressure) > 0) {
+      parts.push(`${escapeHtml(t('map.typhoon.pressure'))} ${Number(point.pressure)} hPa`);
+    }
+    const coord = `${Number(point.lat).toFixed(1)}°${point.lat >= 0 ? 'N' : 'S'} ${Number(point.lng).toFixed(1)}°${point.lng >= 0 ? 'E' : 'W'}`;
+    parts.push(coord);
+    if (point.moveDir) parts.push(`${escapeHtml(t('map.typhoon.move'))} ${escapeHtml(point.moveDir)}`);
+    return `
+      <div class="typhoon-timeline-item${isCurrent ? ' current' : ''}">
+        <span class="typhoon-timeline-dot" style="background:${color};"></span>
+        <div class="typhoon-timeline-body">
+          <div class="typhoon-timeline-time">${escapeHtml(point.time || '--')}<span class="typhoon-timeline-tag" style="background:${color};">${escapeHtml(cat.label)}</span></div>
+          <div class="typhoon-timeline-desc">${parts.join(' · ')}</div>
         </div>
       </div>
     `;
   }).join('');
+}
+
+function renderTyphoonDetailMap(typhoon) {
+  const card = document.querySelector('.typhoon-detail-map-card');
+  const allowed = !!(window.SeismicMap && isMapGlobalEnabled());
+  if (card) card.style.display = allowed ? '' : 'none';
+  if (!allowed) return;
+  const s = getMapSettings();
+  if (!typhoonDetailCtrl) {
+    typhoonDetailCtrl = window.SeismicMap.create(document.getElementById('typhoonDetailMap'), s);
+  } else {
+    typhoonDetailCtrl.applySettings(s);
+  }
+  typhoonDetailCtrl.setTerminator(!!settings.terminatorEnabled);
+  typhoonDetailCtrl.showTyphoonDetail(typhoon);
+  setTimeout(() => {
+    if (!typhoonDetailCtrl) return;
+    typhoonDetailCtrl.invalidate();
+    typhoonDetailCtrl.fitTyphoonTrack(typhoon);
+  }, 80);
 }
 
 function showLatestEewMarker() {
@@ -1384,11 +1924,13 @@ function showLatestEewMarker() {
   const eew = allEEWData && allEEWData[0];
   if (!eew) {
     mainMapCtrl.clearWarning();
+    mainMapCtrl.clearCityIntensity();
     return;
   }
   const coord = getEventCoord(eew);
   if (isNaN(coord.lat) || isNaN(coord.lon)) {
     mainMapCtrl.clearWarning();
+    mainMapCtrl.clearCityIntensity();
     return;
   }
   const hypocenter = eew.HypoCenter || eew.Hypocenter || eew.hypocenter || t('detail.unknownEpicenter');
@@ -1400,6 +1942,8 @@ function showLatestEewMarker() {
     color: '#f59e0b',
     waves: false
   });
+  // 静态历史预警标记不常驻染色，仅在实时预警窗口内染色
+  mainMapCtrl.clearCityIntensity();
 }
 
 // 仅在最新一条历史预警变化时重建圆圈标记，避免每秒轮询反复刷新
@@ -1444,7 +1988,10 @@ function handleLiveWavesExpired() {
   liveAlertPayload = null;
   const panel = document.getElementById('mapWaveStatus');
   if (panel) panel.classList.remove('active');
-  if (mainMapCtrl) syncLatestEewMarker();
+  if (mainMapCtrl) {
+    mainMapCtrl.clearCityIntensity();
+    syncLatestEewMarker();
+  }
 }
 
 // 手动关闭右上角预警信息卡：销毁波形、隐藏卡片、回到静态标记
@@ -1490,6 +2037,7 @@ function renderLiveWarning(payload, panToEvent) {
     waves: inWaveWindow,
     onWavesEnded: handleLiveWavesExpired
   });
+  window.SeismicMap.applyCityIntensity(mainMapCtrl, eew, payload.region || eew._intRegion);
 
   if (panToEvent) mainMapCtrl.panTo(coord.lat, coord.lon, Math.max(mainMapCtrl.map ? mainMapCtrl.map.getZoom() : 5, 7));
   updateWaveStatus();
@@ -1948,6 +2496,310 @@ function resetSettings() {
     }
   });
 }
+
+/* ==================== 更新检查与更新日志 Markdown 渲染 ==================== */
+
+let pendingUpdateResult = null;
+
+function updateEscapeHtml(text) {
+  return String(text === undefined || text === null ? '' : text)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function updateSafeUrl(url) {
+  const value = String(url || '').trim();
+  if (!/^https?:\/\//i.test(value)) return '';
+  return value.replace(/"/g, '%22').replace(/'/g, '%27');
+}
+
+// 行内 Markdown：图片、链接、粗体、斜体、行内代码、删除线
+function renderMarkdownInline(text) {
+  let value = updateEscapeHtml(text);
+  value = value.replace(/`([^`]+)`/g, '<code>$1</code>');
+  value = value.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+&quot;[^&]*&quot;)?\)/g, (match, alt, url) => {
+    const safe = updateSafeUrl(url);
+    return safe ? `<img src="${safe}" alt="${alt}" loading="lazy">` : alt;
+  });
+  value = value.replace(/\[([^\]]+)\]\(([^)\s]+)(?:\s+&quot;[^&]*&quot;)?\)/g, (match, label, url) => {
+    const safe = updateSafeUrl(url);
+    return safe ? `<a href="${safe}" class="md-link">${label}</a>` : label;
+  });
+  value = value.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  value = value.replace(/__([^_]+)__/g, '<strong>$1</strong>');
+  value = value.replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>');
+  value = value.replace(/(^|[^_])_([^_\n]+)_/g, '$1<em>$2</em>');
+  value = value.replace(/~~([^~]+)~~/g, '<del>$1</del>');
+  return value;
+}
+
+function isMarkdownTableSeparator(line) {
+  const text = String(line || '').trim();
+  return text.includes('|') && /^[\s|:\-]+$/.test(text) && /-{3,}/.test(text);
+}
+
+function isMarkdownTableStart(lines, index) {
+  return !!(lines[index] && lines[index].includes('|') &&
+    lines[index + 1] && isMarkdownTableSeparator(lines[index + 1]));
+}
+
+function splitMarkdownTableRow(line) {
+  return String(line || '')
+    .trim()
+    .replace(/^\|/, '')
+    .replace(/\|$/, '')
+    .split('|')
+    .map((cell) => cell.trim());
+}
+
+function isMarkdownBlockStart(lines, index) {
+  const line = lines[index] || '';
+  if (!line.trim()) return true;
+  if (/^\s{0,3}#{1,6}\s+/.test(line)) return true;
+  if (/^\s{0,3}([-*_])\s*(?:\1\s*){2,}$/.test(line)) return true;
+  if (/^\s*>\s?/.test(line)) return true;
+  if (/^\s*(?:[*+-]|\d+[.)])\s+/.test(line)) return true;
+  if (isMarkdownTableStart(lines, index)) return true;
+  return false;
+}
+
+function renderMarkdownListEntries(entries, start, indent, ordered) {
+  let html = `<${ordered ? 'ol' : 'ul'}>`;
+  let index = start;
+  while (index < entries.length) {
+    const entry = entries[index];
+    if (entry.indent < indent || entry.indent > indent) break;
+    let item = renderMarkdownInline(entry.text);
+    index += 1;
+    if (index < entries.length && entries[index].indent > entry.indent) {
+      const child = renderMarkdownListEntries(
+        entries, index, entries[index].indent, entries[index].ordered
+      );
+      item += child.html;
+      index = child.next;
+    }
+    html += `<li>${item}</li>`;
+  }
+  return { html: `${html}</${ordered ? 'ol' : 'ul'}>`, next: index };
+}
+
+// 轻量 Markdown 渲染（标题、列表、表格、引用、代码、图片、链接等）
+function renderMarkdown(markdown) {
+  const raw = String(markdown || '').replace(/\r\n?/g, '\n');
+  const imageTags = [];
+  let text = raw.replace(/<img\b[^>]*>/gi, (tag) => {
+    const srcMatch = tag.match(/src\s*=\s*["']([^"']+)["']/i);
+    if (!srcMatch) return '';
+    const url = updateSafeUrl(srcMatch[1]);
+    if (!url) return '';
+    const altMatch = tag.match(/alt\s*=\s*["']([^"']*)["']/i);
+    const alt = altMatch ? updateEscapeHtml(altMatch[1]) : '';
+    imageTags.push(`<img src="${url}" alt="${alt}" loading="lazy">`);
+    return `\u0000IMG${imageTags.length - 1}\u0000`;
+  });
+  text = text.replace(/<br\s*\/?>/gi, '\n');
+
+  const lines = text.split('\n');
+  const html = [];
+  let index = 0;
+
+  while (index < lines.length) {
+    const line = lines[index];
+    if (!line.trim()) {
+      index += 1;
+      continue;
+    }
+
+    const headingMatch = line.match(/^\s{0,3}(#{1,6})\s+(.*)$/);
+    if (headingMatch) {
+      const level = Math.min(headingMatch[1].length, 6);
+      const content = headingMatch[2].replace(/\s+#+\s*$/, '');
+      html.push(`<h${level}>${renderMarkdownInline(content)}</h${level}>`);
+      index += 1;
+      continue;
+    }
+
+    if (/^\s{0,3}([-*_])\s*(?:\1\s*){2,}$/.test(line)) {
+      html.push('<hr>');
+      index += 1;
+      continue;
+    }
+
+    if (/^\s*>\s?/.test(line)) {
+      const quote = [];
+      while (index < lines.length && /^\s*>\s?/.test(lines[index])) {
+        quote.push(renderMarkdownInline(lines[index].replace(/^\s*>\s?/, '')));
+        index += 1;
+      }
+      html.push(`<blockquote>${quote.join('<br>')}</blockquote>`);
+      continue;
+    }
+
+    if (isMarkdownTableStart(lines, index)) {
+      const headers = splitMarkdownTableRow(line);
+      index += 2;
+      const rows = [];
+      while (index < lines.length && lines[index].includes('|') && lines[index].trim()) {
+        const cells = splitMarkdownTableRow(lines[index]);
+        rows.push('<tr>' + cells.map((cell) => `<td>${renderMarkdownInline(cell)}</td>`).join('') + '</tr>');
+        index += 1;
+      }
+      html.push(
+        '<div class="md-table-wrap"><table><thead><tr>' +
+        headers.map((cell) => `<th>${renderMarkdownInline(cell)}</th>`).join('') +
+        '</tr></thead><tbody>' + rows.join('') + '</tbody></table></div>'
+      );
+      continue;
+    }
+
+    const listLine = line.match(/^(\s*)([*+-]|\d+[.)])\s+(.*)$/);
+    if (listLine) {
+      const entries = [];
+      while (index < lines.length) {
+        const itemMatch = lines[index].match(/^(\s*)([*+-]|\d+[.)])\s+(.*)$/);
+        if (!itemMatch) break;
+        entries.push({
+          indent: itemMatch[1].replace(/\t/g, '    ').length,
+          ordered: /\d/.test(itemMatch[2]),
+          text: itemMatch[3]
+        });
+        index += 1;
+      }
+      html.push(renderMarkdownListEntries(entries, 0, entries[0].indent, entries[0].ordered).html);
+      continue;
+    }
+
+    // 普通段落：连续文本行合并，保留换行
+    const paragraph = [];
+    while (index < lines.length && !isMarkdownBlockStart(lines, index)) {
+      paragraph.push(renderMarkdownInline(lines[index]));
+      index += 1;
+    }
+    if (paragraph.length) html.push(`<p>${paragraph.join('<br>')}</p>`);
+    else index += 1;
+  }
+
+  return html.join('\n').replace(/\u0000IMG(\d+)\u0000/g, (match, imageIndex) => {
+    return imageTags[Number(imageIndex)] || '';
+  });
+}
+
+function buildUpdateChangelogHtml(result) {
+  const sections = [];
+  if (result.addedMarkdown) {
+    sections.push(
+      `<div class="update-section"><div class="update-section-title added">${updateEscapeHtml(t('update.added'))}</div>` +
+      renderMarkdown(result.addedMarkdown) + '</div>'
+    );
+  }
+  if (result.fixedMarkdown) {
+    sections.push(
+      `<div class="update-section"><div class="update-section-title fixed">${updateEscapeHtml(t('update.fixed'))}</div>` +
+      renderMarkdown(result.fixedMarkdown) + '</div>'
+    );
+  }
+  if (result.otherMarkdown) {
+    sections.push(
+      `<div class="update-section"><div class="update-section-title">${updateEscapeHtml(t('update.other'))}</div>` +
+      renderMarkdown(result.otherMarkdown) + '</div>'
+    );
+  }
+  if (!sections.length) {
+    sections.push(
+      `<div class="update-section"><p>${updateEscapeHtml(t('update.noDetails'))}</p></div>`
+    );
+  }
+  return sections.join('');
+}
+
+function showUpdateModal(result) {
+  if (!result || !result.hasUpdate) return;
+  pendingUpdateResult = result;
+  const versionEl = document.getElementById('updateModalVersion');
+  if (versionEl) versionEl.textContent = result.latestTag || `V${result.latestVersion || ''}`;
+  const metaEl = document.getElementById('updateModalMeta');
+  if (metaEl) {
+    const current = result.currentVersion ? `V${result.currentVersion}` : '';
+    const latest = result.latestTag || (result.latestVersion ? `V${result.latestVersion}` : '');
+    const count = (result.releases || []).length;
+    metaEl.innerHTML =
+      `<span>${updateEscapeHtml(t('update.current'))} ${updateEscapeHtml(current)}</span>` +
+      `<span class="update-arrow">→</span>` +
+      `<span>${updateEscapeHtml(t('update.latest'))} ${updateEscapeHtml(latest)}</span>` +
+      (count > 1 ? ` · ${updateEscapeHtml(t('update.releaseCount', count))}` : '');
+  }
+  const bodyEl = document.getElementById('updateModalBody');
+  if (bodyEl) {
+    bodyEl.innerHTML = buildUpdateChangelogHtml(result);
+    bodyEl.scrollTop = 0;
+  }
+  const modal = document.getElementById('updateModal');
+  if (modal) modal.classList.add('show');
+}
+
+function closeUpdateModal() {
+  const modal = document.getElementById('updateModal');
+  if (modal) modal.classList.remove('show');
+  pendingUpdateResult = null;
+}
+
+function ignoreUpdateVersion() {
+  const version = pendingUpdateResult && (pendingUpdateResult.latestTag || pendingUpdateResult.latestVersion);
+  if (version) {
+    settings.ignoredUpdateVersion = version;
+    persistSetting({ ignoredUpdateVersion: version });
+    showToast(t('update.ignored'), 'success');
+  }
+  const modal = document.getElementById('updateModal');
+  if (modal) modal.classList.remove('show');
+  pendingUpdateResult = null;
+}
+
+function openUpdatePage() {
+  const url = (pendingUpdateResult && pendingUpdateResult.releaseUrl) ||
+    'https://github.com/Latte0903/LaQuake/releases';
+  try {
+    window.electronAPI.openExternal(url);
+  } catch (error) {
+    console.error('Failed to open update page:', error);
+  }
+  closeUpdateModal();
+}
+
+async function checkForUpdatesManually() {
+  const statusEl = document.getElementById('updateCheckStatus');
+  if (statusEl) {
+    statusEl.textContent = t('settings.checkUpdate.checking');
+    statusEl.style.color = '#94a3b8';
+  }
+  let result = null;
+  try {
+    result = await window.electronAPI.checkForUpdate();
+  } catch (error) {
+    result = null;
+  }
+  if (!result || !result.ok) {
+    if (statusEl) {
+      statusEl.textContent = t('settings.checkUpdate.fail');
+      statusEl.style.color = '#f87171';
+    }
+    showToast(t('settings.checkUpdate.fail'), 'error');
+    return;
+  }
+  if (result.hasUpdate) {
+    if (statusEl) statusEl.textContent = '';
+    showUpdateModal(result);
+  } else {
+    if (statusEl) {
+      statusEl.textContent = t('settings.checkUpdate.latest');
+      statusEl.style.color = '#34d399';
+    }
+    showToast(t('settings.checkUpdate.latest'), 'success');
+  }
+}
+
 
 const DEFAULT_PUSH_JSON = '{\n  "device_key": "你的Key「可在BarkAPP获取」",\n  "title": "LaQuake",\n  "body": "地震速报：{FZSK}{ZZMC}发生{ZHENJI}级地震，震中距您{ZZJ}km。",\n  "level": "timeSensitive",\n  "sound": "minuet",\n  "volume": 10\n}';
 const DEFAULT_EQ_PUSH_JSON = '{\n  "device_key": "你的Key「可在BarkAPP获取」",\n  "title": "LaQuake",\n  "body": "地震速报：{FZSK}{ZZMC}发生{ZHENJI}级地震，震中距您{ZZJ}km。",\n  "level": "timeSensitive",\n  "sound": "minuet",\n  "volume": 10\n}';

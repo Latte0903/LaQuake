@@ -1,6 +1,6 @@
 {
   "name": "laquake",
-  "version": "27.0.0",
+  "version": "27.1.0",
   "description": "地震预警接收与地震速报信息查询软件",
   "main": "main.js",
   "scripts": {
