@@ -53,6 +53,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getTyphoonDetail: (code) => ipcRenderer.invoke('getTyphoonDetail', code),
   getTyphoonHistoryYears: () => ipcRenderer.invoke('getTyphoonHistoryYears'),
   getTyphoonHistoryYear: (year) => ipcRenderer.invoke('getTyphoonHistoryYear', year),
+  // 天气数据（Open-Meteo / 和风天气预警 / 城市搜索）
+  getWeather: (payload) => ipcRenderer.invoke('weather:get', payload),
+  getWeatherAlerts: (payload) => ipcRenderer.invoke('weather:alerts', payload),
+  searchWeatherCity: (query) => ipcRenderer.invoke('weather:searchCity', query),
   onMaximizeChange: (callback) => {
     ipcRenderer.on('maximize-change', (event, isMaximized) => callback(isMaximized));
   },

@@ -626,6 +626,51 @@ ipcMain.handle('getTyphoonHistoryYear', async (event, year) => {
   }
 });
 
+// 天气数据：天气请求统一走主进程（Open-Meteo 默认，和风天气可选）
+function getWeatherContext() {
+  const all = settings.getAll();
+  return {
+    provider: all.weatherSource || 'open-meteo',
+    lang: all.language || 'zh-CN',
+    qweather: {
+      host: all.qweatherApiHost || '',
+      keyId: all.qweatherKeyId || '',
+      developerId: all.qweatherDeveloperId || '',
+      projectId: all.qweatherProjectId || '',
+      privateKey: all.qweatherPrivateKey || ''
+    }
+  };
+}
+
+ipcMain.handle('weather:get', async (event, payload) => {
+  try {
+    const opts = getWeatherContext();
+    return await api.getWeather(payload && payload.lat, payload && payload.lon, opts);
+  } catch (error) {
+    console.error('weather:get failed:', error.message);
+    return { ok: false, error: error.message };
+  }
+});
+
+ipcMain.handle('weather:alerts', async (event, payload) => {
+  try {
+    const opts = getWeatherContext();
+    return await api.getWeatherAlerts(payload && payload.lat, payload && payload.lon, opts.qweather, opts.lang);
+  } catch (error) {
+    console.error('weather:alerts failed:', error.message);
+    return { ok: false, alerts: [] };
+  }
+});
+
+ipcMain.handle('weather:searchCity', async (event, query) => {
+  try {
+    return await api.searchCity(query, settings.get('language', 'zh-CN'));
+  } catch (error) {
+    console.error('weather:searchCity failed:', error.message);
+    return [];
+  }
+});
+
 async function fetchEEWData() {
   const source = settings.get('eewSource', 'cenc');
   const eewCWA = settings.get('eewCWA', false);

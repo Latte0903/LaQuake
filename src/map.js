@@ -26,7 +26,16 @@
       needsKey: false,
       maxZoom: 19,
       url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-      options: { subdomains: 'abc', attribution: '&copy; OpenStreetMap contributors' }
+      options: { subdomains: 'abc', attribution: '&copy; OpenStreetMap contributors' },
+      // 暗夜黑皮肤：使用 CARTO Dark Matter 深色底图
+      dark: {
+        url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
+        options: {
+          subdomains: 'abcd',
+          maxZoom: 20,
+          attribution: '&copy; OpenStreetMap contributors &copy; CARTO'
+        }
+      }
     },
     amap: {
       label: '高德地图',
@@ -44,7 +53,12 @@
       needsKey: true,
       maxZoom: 20,
       url: 'https://api.mapbox.com/styles/v1/mapbox/streets-v12/tiles/256/{z}/{x}/{y}@2x?access_token={accessToken}',
-      options: { attribution: '&copy; Mapbox &copy; OpenStreetMap contributors', tileSize: 256, zoomOffset: 0 }
+      options: { attribution: '&copy; Mapbox &copy; OpenStreetMap contributors', tileSize: 256, zoomOffset: 0 },
+      // 暗夜黑皮肤：Mapbox 官方深色样式
+      dark: {
+        url: 'https://api.mapbox.com/styles/v1/mapbox/dark-v11/tiles/256/{z}/{x}/{y}@2x?access_token={accessToken}',
+        options: { attribution: '&copy; Mapbox &copy; OpenStreetMap contributors', tileSize: 256, zoomOffset: 0 }
+      }
     },
     google: {
       label: 'Google 地图',
@@ -213,20 +227,13 @@
     return lines.join('');
   }
 
-  function typhoonGlyph(color, isCurrent) {
-    var size = isCurrent ? 34 : 22;
-    var html = '';
-    if (isCurrent) {
-      html += '<div class="typhoon-current-icon" style="--tc:' + hexToRgba(color, 0.5) + ';">' +
-        '<span class="typhoon-ping"></span>';
-    }
-    html += '<svg width="' + size + '" height="' + size + '" viewBox="0 0 32 32">' +
-      '<circle cx="16" cy="16" r="' + (isCurrent ? 13 : 9) + '" fill="' + color + '" stroke="#ffffff" stroke-width="' + (isCurrent ? 2.4 : 1.8) + '"/>' +
-      '<circle cx="16" cy="16" r="' + (isCurrent ? 2.7 : 1.9) + '" fill="#ffffff"/>' +
-      '<path d="M16 12.6c-2.9-2.8-6.6-2.2-7.2.6-.5 2.3 1.5 4.6 4.2 4.6" fill="none" stroke="#ffffff" stroke-width="' + (isCurrent ? 2.3 : 1.7) + '" stroke-linecap="round"/>' +
-      '<path d="M16 19.4c2.9 2.8 6.6 2.2 7.2-.6.5-2.3-1.5-4.6-4.2-4.6" fill="none" stroke="#ffffff" stroke-width="' + (isCurrent ? 2.3 : 1.7) + '" stroke-linecap="round"/>' +
-      '</svg>';
-    if (isCurrent) html += '</div>';
+  // 台风当前位置图标：使用 Media/Weather warning/台风.svg
+  function typhoonCurrentIcon(color) {
+    var size = 38;
+    var html = '<div class="typhoon-current-icon" style="--tc:' + hexToRgba(color, 0.5) + ';">' +
+      '<span class="typhoon-ping"></span>' +
+      '<img src="Media/Weather warning/台风.svg" alt="" />' +
+      '</div>';
     return svgIcon(html, size, size / 2);
   }
 
@@ -435,12 +442,22 @@
       '.seismic-map-tooltip{background:rgba(15,23,42,.92)!important;border:1px solid rgba(255,255,255,.18)!important;border-radius:10px!important;color:#f1f5f9!important;font-size:12px!important;box-shadow:0 6px 18px rgba(0,0,0,.4)!important;padding:6px 10px!important;line-height:1.55!important;}' +
       '.seismic-map-tooltip:before{border-top-color:rgba(15,23,42,.92)!important;}' +
       '@keyframes typhoonPing{0%{transform:scale(.7);opacity:.5;}100%{transform:scale(2.1);opacity:0;}}' +
-      '.typhoon-current-icon{position:relative;width:34px;height:34px;}' +
-      '.typhoon-current-icon .typhoon-ping{position:absolute;left:0;top:0;width:34px;height:34px;border-radius:50%;background:var(--tc,rgba(173,20,87,.5));animation:typhoonPing 2.2s ease-out infinite;}' +
-      '.typhoon-current-icon svg{position:relative;display:block;}' +
+      '.typhoon-current-icon{position:relative;width:38px;height:38px;}' +
+      '.typhoon-current-icon .typhoon-ping{position:absolute;left:0;top:0;width:38px;height:38px;border-radius:50%;background:var(--tc,rgba(173,20,87,.5));animation:typhoonPing 2.2s ease-out infinite;}' +
+      '.typhoon-current-icon img{position:relative;display:block;width:38px;height:38px;object-fit:contain;filter:brightness(0) invert(1) drop-shadow(0 2px 6px rgba(0,0,0,.55));}' +
+      '.weather-bubble{position:absolute;left:0;bottom:26px;transform:translateX(-50%);padding:5px 9px;border-radius:12px;background:rgba(15,23,42,.9);border:1px solid rgba(148,197,255,.38);box-shadow:0 6px 18px rgba(0,0,0,.42);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);color:#e2e8f0;text-align:center;white-space:nowrap;cursor:pointer;pointer-events:auto;}' +
+      '.weather-bubble.wb-city{bottom:8px;background:rgba(15,23,42,.8);border-color:rgba(255,255,255,.22);}' +
+      '.weather-bubble.wb-user{border-color:rgba(96,165,250,.62);}' +
+      '.weather-bubble .wb-temp{font-size:15px;font-weight:800;line-height:1.15;color:#f8fafc;}' +
+      '.weather-bubble .wb-text{font-size:11px;line-height:1.3;color:#cbd5e1;margin-top:1px;}' +
+      '.weather-bubble:after{content:"";position:absolute;left:50%;bottom:-5px;width:8px;height:8px;transform:translateX(-50%) rotate(45deg);background:rgba(15,23,42,.9);border-right:1px solid rgba(148,197,255,.38);border-bottom:1px solid rgba(148,197,255,.38);}' +
       '.seismic-key-notice{position:absolute;left:12px;right:12px;top:12px;z-index:600;background:rgba(15,23,42,.88);border:1px solid rgba(251,191,36,.55);color:#fde68a;font-size:13px;line-height:1.6;padding:10px 14px;border-radius:12px;backdrop-filter:blur(12px);pointer-events:none;text-align:center;}' +
       '.seismic-map-loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#94a3b8;font-size:13px;background:rgba(15,23,42,.55);z-index:550;}' +
       '.leaflet-container{background:#0b1220;font-family:inherit;}' +
+      // 暗夜黑皮肤下，不支持深色瓦片的图源统一对瓦片图层做反色处理（不影响标记与覆盖层）
+      '.seismic-dark-tiles .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.85) contrast(.92) saturate(.75);}' +
+      // 限制地图只显示一份世界副本，避免横向无限拖动出现空白副本
+      '.leaflet-container.leaflet-container{overflow:hidden;}' +
       '.leaflet-bar a{background:rgba(15,23,42,.9);color:#e2e8f0;border-color:rgba(255,255,255,.12);}' +
       '.leaflet-bar a:hover{background:#1e293b;}' +
       '.leaflet-control-attribution{background:rgba(15,23,42,.65)!important;color:#94a3b8!important;}' +
@@ -520,6 +537,46 @@
     var n = parseInt(h, 16);
     if (isNaN(n)) return hex;
     return 'rgba(' + ((n >> 16) & 255) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + alpha + ')';
+  }
+
+  function escapeHtml(value) {
+    return String(value === undefined || value === null ? '' : value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  /* ---------------- 天气气泡 ---------------- */
+
+  function weatherBubbleHtml(item, opts) {
+    var options = opts || {};
+    var showTemp = options.temp !== false;
+    var showText = options.condition !== false;
+    var parts = [];
+    var temp = Number(item && item.temp);
+    if (showTemp && isFinite(temp)) {
+      parts.push('<div class="wb-temp">' + Math.round(temp) + '°</div>');
+    }
+    if (showText && item && item.text) {
+      parts.push('<div class="wb-text">' + escapeHtml(item.text) + '</div>');
+    }
+    if (!parts.length) return '';
+    var cls = item && item.isUser ? ' wb-user' : ' wb-city';
+    return '<div class="weather-bubble' + cls + '" title="' + escapeHtml(item && item.name) + '">' +
+      '<div class="wb-body">' + parts.join('') + '</div>' +
+      '</div>';
+  }
+
+  function weatherBubbleIcon(item, opts) {
+    return L.divIcon({
+      className: 'seismic-marker weather-marker',
+      html: weatherBubbleHtml(item, opts),
+      iconSize: [0, 0],
+      iconAnchor: [0, 0],
+      tooltipAnchor: [0, 0]
+    });
   }
 
   /* ---------------- 波前半径：由走时反算震中距（与倒计时同一震源距模型） ---------------- */
@@ -668,11 +725,13 @@
     this.waveAnimator = null;
     this.typhoonLayer = null;
     this.typhoonMarkerLayer = null;
+    this.weatherLayer = null;
     this.terminatorLayer = null;
     this.terminatorTimer = null;
     this.state = {
       reports: [], warning: null, user: null, cityIntensity: null,
-      typhoons: [], typhoonDetail: false, terminator: false
+      typhoons: [], typhoonDetail: false, terminator: false,
+      weather: [], weatherOpts: null
     };
     this._build();
   }
@@ -701,7 +760,8 @@
     setupBaidu();
     var info = this._providerKey();
     var crs = info.def.crs === 'baidu' ? L.CRS.Baidu : L.CRS.EPSG3857;
-    var minZoom = info.def.crs === 'baidu' ? 3 : 2;
+    // 最小缩放限制在 3 级，避免世界副本小于窗口导致边界留白
+    var minZoom = 3;
 
     this.map = L.map(this.container, {
       crs: crs,
@@ -711,7 +771,10 @@
       maxZoom: info.def.maxZoom,
       zoomControl: true,
       attributionControl: false,
-      worldCopyJump: false,
+      // 限制为单一世界副本：防止横向无限拖动、避免标记/晨昏线只在初始副本可见
+      worldCopyJump: true,
+      maxBounds: [[-85, -180], [85, 180]],
+      maxBoundsViscosity: 1.0,
       zoomAnimation: true,
       preferCanvas: false
     });
@@ -727,38 +790,75 @@
     this.map.getPane('typhoonPane').style.pointerEvents = 'none';
     this.map.createPane('typhoonMarkerPane');
     this.map.getPane('typhoonMarkerPane').style.zIndex = 420;
+    this.map.createPane('weatherPane');
+    this.map.getPane('weatherPane').style.zIndex = 470;
     this.map.createPane('wavePane');
     this.map.getPane('wavePane').style.zIndex = 450;
     this.reportLayer = L.layerGroup().addTo(this.map);
     this.typhoonLayer = L.layerGroup().addTo(this.map);
     this.typhoonMarkerLayer = L.layerGroup().addTo(this.map);
+    this.weatherLayer = L.layerGroup().addTo(this.map);
 
     this._loadTiles(info);
     this._restoreState();
   };
 
+  Controller.prototype._isDarkSkin = function () {
+    return (this.settings && this.settings.skin) === 'black';
+  };
+
+  // 无原生深色瓦片的图源：仅对瓦片层做反色，标记/覆盖层不受影响
+  Controller.prototype._applyDarkTileFilter = function (enabled) {
+    if (!this.container) return;
+    this.container.classList.toggle('seismic-dark-tiles', !!enabled);
+  };
+
   Controller.prototype._loadTiles = function (info) {
     this._clearNotice();
+    this._darkTileFallback = false;
     if (this.tileLayer) {
       this.map.removeLayer(this.tileLayer);
       this.tileLayer = null;
     }
+    var dark = this._isDarkSkin();
+    var hasNativeDark = !!(info.def.dark);
+    var tileDef = (dark && hasNativeDark) ? info.def.dark : info.def;
+    this._applyDarkTileFilter(dark && !hasNativeDark);
     if (info.def.needsKey && !info.key) {
       this._showNotice(info.def.label);
       return;
     }
-    var opts = L.Util.extend({}, info.def.options);
+    var opts = L.Util.extend({}, tileDef.options);
+    // 仅单一世界副本：瓦片不再横向重复（百度自定义 CRS 保持原行为）
+    if (info.def.crs !== 'baidu' && opts.noWrap === undefined) opts.noWrap = true;
     if (info.name === 'mapbox') opts.accessToken = info.key;
     if (info.name === 'baidu') {
-      this.tileLayer = new L.TileLayer.Baidu(info.def.url, opts);
+      this.tileLayer = new L.TileLayer.Baidu(tileDef.url, opts);
     } else {
-      this.tileLayer = L.tileLayer(info.def.url, opts);
+      this.tileLayer = L.tileLayer(tileDef.url, opts);
     }
     this.tileLayer.on('tileerror', this._onTileError.bind(this, info));
     this.tileLayer.addTo(this.map);
   };
 
   Controller.prototype._onTileError = function (info) {
+    // 深色底图瓦片不可用时，回退到「普通瓦片 + 反色」方案，避免整张地图空白
+    if (this._isDarkSkin() && info.def.dark && !this._darkTileFallback && this.map) {
+      this._darkTileFallback = true;
+      this._clearNotice();
+      if (this.tileLayer) {
+        this.map.removeLayer(this.tileLayer);
+        this.tileLayer = null;
+      }
+      this._applyDarkTileFilter(true);
+      var fallbackOpts = L.Util.extend({}, info.def.options);
+      if (info.def.crs !== 'baidu' && fallbackOpts.noWrap === undefined) fallbackOpts.noWrap = true;
+      if (info.name === 'mapbox') fallbackOpts.accessToken = info.key;
+      this.tileLayer = L.tileLayer(info.def.url, fallbackOpts);
+      this.tileLayer.on('tileerror', this._onTileError.bind(this, info));
+      this.tileLayer.addTo(this.map);
+      return;
+    }
     // 瓦片连续失败时提示（Key 无效或网络问题），避免只提示一次
     if (this._tileErrorShown) return;
     this._tileErrorShown = true;
@@ -792,6 +892,7 @@
     if (this.state.warning) this._renderWarning();
     if (this.state.cityIntensity) this.showCityIntensity(this.state.cityIntensity);
     if (this.state.typhoons && this.state.typhoons.length) this.showTyphoons(this.state.typhoons);
+    if (this.state.weather && this.state.weather.length) this.showWeather(this.state.weather, this.state.weatherOpts);
     if (this.state.terminator) this.setTerminator(true);
   };
 
@@ -923,7 +1024,7 @@
         if (index === points.length - 1) return;
         var marker = L.circleMarker(self._toLatLng(Number(p.lat), Number(p.lng)), {
           pane: 'typhoonMarkerPane',
-          radius: 3.2,
+          radius: 5.2,
           color: typhoonColor(p),
           weight: 1.4,
           opacity: 0.95,
@@ -954,7 +1055,7 @@
           forecastPoints.forEach(function (p) {
             var marker = L.circleMarker(self._toLatLng(Number(p.lat), Number(p.lng)), {
               pane: 'typhoonMarkerPane',
-              radius: 3,
+              radius: 4.6,
               color: typhoonColor(p),
               weight: 1.4,
               opacity: 0.9,
@@ -996,7 +1097,7 @@
 
       // 当前位置图标（大号、带扩散光环）
       var currentMarker = L.marker(self._toLatLng(Number(current.lat), Number(current.lng)), {
-        icon: typhoonGlyph(color, true),
+        icon: typhoonCurrentIcon(color),
         pane: 'typhoonMarkerPane',
         zIndexOffset: 900,
         keyboard: false
@@ -1056,6 +1157,46 @@
     }
     this.map.fitBounds(L.latLngBounds(pts), {
       padding: [40, 40], maxZoom: 6, animate: false
+    });
+  };
+
+  /* ---------------- 天气气泡图层 ---------------- */
+
+  // list: [{ id, name, lat, lon, temp, text, isUser, onClick }]
+  // opts: { temp: boolean, condition: boolean }
+  Controller.prototype.showWeather = function (list, opts) {
+    this.state.weather = Array.isArray(list) ? list : [];
+    this.state.weatherOpts = opts || {};
+    this._renderWeather();
+  };
+
+  Controller.prototype.clearWeather = function () {
+    this.state.weather = [];
+    this.state.weatherOpts = null;
+    if (this.weatherLayer) this.weatherLayer.clearLayers();
+  };
+
+  Controller.prototype._renderWeather = function () {
+    if (!this.map || !this.weatherLayer) return;
+    var self = this;
+    this.weatherLayer.clearLayers();
+    var opts = this.state.weatherOpts || {};
+    this.state.weather.forEach(function (item) {
+      var lat = Number(item && item.lat);
+      var lon = Number(item && item.lon);
+      if (!isFinite(lat) || !isFinite(lon)) return;
+      var html = weatherBubbleHtml(item, opts);
+      if (!html) return;
+      var marker = L.marker(self._toLatLng(lat, lon), {
+        icon: weatherBubbleIcon(item, opts),
+        pane: 'weatherPane',
+        keyboard: false,
+        zIndexOffset: item.isUser ? 900 : 800
+      });
+      marker.on('click', function () {
+        if (typeof item.onClick === 'function') item.onClick();
+      });
+      marker.addTo(self.weatherLayer);
     });
   };
 
@@ -1159,8 +1300,12 @@
     this._renderWarning();
   };
 
-  Controller.prototype.showUser = function (lat, lng) {
-    this.state.user = { lat: lat, lng: lng };
+  Controller.prototype.showUser = function (lat, lng, opts) {
+    this.state.user = {
+      lat: lat,
+      lng: lng,
+      onClick: (opts && typeof opts.onClick === 'function') ? opts.onClick : null
+    };
     this._renderUser();
   };
 
@@ -1172,6 +1317,9 @@
     var u = this.state.user;
     if (!u || !isFinite(u.lat) || !isFinite(u.lng)) return;
     this.userMarker = L.marker(this._toLatLng(u.lat, u.lng), { icon: userIcon(), keyboard: false, zIndexOffset: 300 });
+    if (typeof u.onClick === 'function') {
+      this.userMarker.on('click', function () { u.onClick(); });
+    }
     this.userMarker.addTo(this.map);
   };
 
@@ -1231,6 +1379,8 @@
         if (this.typhoonLayer) this.typhoonLayer.clearLayers();
         if (this.typhoonMarkerLayer) this.typhoonMarkerLayer.clearLayers();
         if (this.state.typhoons && this.state.typhoons.length) this.showTyphoons(this.state.typhoons);
+        if (this.weatherLayer) this.weatherLayer.clearLayers();
+        if (this.state.weather && this.state.weather.length) this.showWeather(this.state.weather, this.state.weatherOpts);
         if (this.state.terminator) {
           if (this.terminatorLayer) {
             this.map.removeLayer(this.terminatorLayer);
@@ -1251,6 +1401,7 @@
     this.cityLayer = null;
     this.typhoonLayer = null;
     this.typhoonMarkerLayer = null;
+    this.weatherLayer = null;
     this.terminatorLayer = null;
     this._clearNotice();
     if (this.map) {

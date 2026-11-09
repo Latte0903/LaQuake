@@ -47,6 +47,10 @@ class SettingsManager {
       // 默认窗口按钮样式跟随平台：macOS 红绿灯，Windows/Linux 窗口按钮
       titleBarStyle: process.platform === 'darwin' ? 'mac' : 'windows',
       floatingNav: false,
+      // 界面皮肤：blue 经典蓝（默认）/ black 暗夜黑 / white 极光白
+      skin: 'blue',
+      // 液态玻璃 UI（Beta）：开启后所有界面材质与悬浮底栏一致
+      liquidGlass: false,
       // 首次安装完成后的交互式引导是否已完成（false 时下次启动若网络正常会再次引导）
       onboardingDone: false,
       // 地图功能分级开关：总开关关闭则全部地图都不渲染；三个子开关分别控制地图页/事件详情页/预警弹窗
@@ -68,6 +72,21 @@ class SettingsManager {
       typhoonEnabled: true,
       terminatorEnabled: false,
       typhoonSource: 'taifengshuo',
+      // 天气信息：主开关 + 子开关（预警/气温/天气/降雨预报），天气数据默认 Open-Meteo
+      weatherEnabled: true,
+      weatherAlertEnabled: true,
+      weatherTempEnabled: true,
+      weatherConditionEnabled: true,
+      weatherRainEnabled: true,
+      weatherSource: 'open-meteo',
+      // 关注的城市（最多 20 个）：{ id, name, admin1, country, lat, lon, timezone }
+      followedCities: [],
+      // 和风天气（天气预警）JWT 凭据：API Host / 凭据ID(kid) / 开发者ID(iss) / 项目ID(sub) / Ed25519 私钥
+      qweatherApiHost: '',
+      qweatherKeyId: '',
+      qweatherDeveloperId: '',
+      qweatherProjectId: '',
+      qweatherPrivateKey: '',
       // 更新检查：用户选择“该版本不再提醒”时记录版本号；lastUpdateCheck 记录最近检查时间
       ignoredUpdateVersion: '',
       lastUpdateCheck: 0,

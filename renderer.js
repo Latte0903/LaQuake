@@ -125,9 +125,27 @@ function applyAppearance() {
   const platformDefault = window.electronAPI.platform === 'darwin' ? 'mac' : 'windows';
   const style = settings.titleBarStyle || platformDefault;
   document.body.classList.toggle('titlebar-mac', style === 'mac');
+  // 皮肤：blue / black / white；液态玻璃材质开关
+  const skin = ['blue', 'black', 'white'].includes(settings.skin) ? settings.skin : 'blue';
+  document.body.dataset.skin = skin;
+  document.body.classList.toggle('liquid-glass', settings.liquidGlass === true);
+  document.querySelectorAll('.skin-option').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.skinOption === skin);
+  });
   updateNavLayout();
   const radio = document.querySelector(`input[name="titleBarStyle"][value="${style}"]`);
   if (radio) radio.checked = true;
+}
+
+// 切换皮肤：即时预览并实时持久化
+function selectSkin(skin) {
+  if (!['blue', 'black', 'white'].includes(skin)) return;
+  if (settings.skin === skin) return;
+  settings.skin = skin;
+  persistSetting({ skin });
+  applyAppearance();
+  // 暗夜黑皮肤会切换地图底图样式，需立即刷新所有已创建的地图
+  applySettingsToMaps();
 }
 
 function translatePage() {
@@ -175,7 +193,12 @@ function changeLanguage(lang) {
     updateWaveStatus();
     renderTyphoonPanel();
     applyMapOverlays();
+    applyWeatherToMap();
+    renderMapWeatherAlert();
+  } else if (currentPage === 'weather-detail') {
+    renderWeatherDetailPage();
   }
+  renderFollowedCities();
 }
 
 function init() {
@@ -262,6 +285,21 @@ function applySettings() {
   toggleSwitchState('terminatorEnabled', settings.terminatorEnabled === true);
   const typhoonSourceEl = document.getElementById('typhoonSource');
   if (typhoonSourceEl) typhoonSourceEl.value = settings.typhoonSource || 'taifengshuo';
+  // 天气信息：主开关 / 子开关 / 数据源 / 和风天气凭据 / 关注城市
+  toggleSwitchState('weatherEnabled', settings.weatherEnabled !== false);
+  toggleSwitchState('weatherAlertEnabled', settings.weatherAlertEnabled !== false);
+  toggleSwitchState('weatherTempEnabled', settings.weatherTempEnabled !== false);
+  toggleSwitchState('weatherConditionEnabled', settings.weatherConditionEnabled !== false);
+  toggleSwitchState('weatherRainEnabled', settings.weatherRainEnabled !== false);
+  const weatherSourceEl = document.getElementById('weatherSource');
+  if (weatherSourceEl) weatherSourceEl.value = settings.weatherSource || 'open-meteo';
+  document.getElementById('qweatherApiHost').value = settings.qweatherApiHost || '';
+  document.getElementById('qweatherKeyId').value = settings.qweatherKeyId || '';
+  document.getElementById('qweatherDeveloperId').value = settings.qweatherDeveloperId || '';
+  document.getElementById('qweatherProjectId').value = settings.qweatherProjectId || '';
+  document.getElementById('qweatherPrivateKey').value = settings.qweatherPrivateKey || '';
+  updateWeatherAvailability();
+  renderFollowedCities();
   onMapProviderChange();
 
   toggleSwitchState('autoStart', getActualAutoStartState());
@@ -272,6 +310,7 @@ function applySettings() {
   toggleSwitchState('aiFullUrl', settings.aiFullUrl || false);
   toggleSwitchState('eewCWA', settings.eewCWA || false);
   toggleSwitchState('floatingNav', settings.floatingNav || false);
+  toggleSwitchState('liquidGlass', settings.liquidGlass === true);
   applyAppearance();
   updateMapSovereigntyNotice();
   updateTyphoonAvailability();
@@ -464,7 +503,35 @@ function updateNavBlob(animate) {
   }
 }
 
+// 导航顺序：用于判断页面切换方向（索引变大=前进，变小=后退）
+const PAGE_NAV_INDEX = {
+  eew: 0, eq: 1, map: 2, push: 3, settings: 4,
+  detail: 9, 'typhoon-detail': 9, 'weather-detail': 9
+};
+
+function animatePageIn(pageId, direction) {
+  const page = document.getElementById(`page-${pageId}`);
+  if (!page) return;
+  page.classList.remove('page-enter-left', 'page-enter-right');
+  void page.offsetWidth;
+  page.classList.add(direction === 'left' ? 'page-enter-left' : 'page-enter-right');
+  if (page._pageTransTimer) clearTimeout(page._pageTransTimer);
+  page._pageTransTimer = setTimeout(() => {
+    page.classList.remove('page-enter-left', 'page-enter-right');
+    page._pageTransTimer = null;
+  }, 300);
+}
+
+function animatePageSwitch(fromPage, toPage) {
+  if (!toPage || fromPage === toPage) return;
+  const fromOrder = PAGE_NAV_INDEX[fromPage];
+  const toOrder = PAGE_NAV_INDEX[toPage];
+  if (fromOrder === undefined || toOrder === undefined) return;
+  animatePageIn(toPage, toOrder >= fromOrder ? 'right' : 'left');
+}
+
 function switchPage(pageId) {
+  const fromPage = currentPage;
   previousPage = currentPage;
   currentPage = pageId;
 
@@ -472,6 +539,7 @@ function switchPage(pageId) {
     page.classList.remove('active');
   });
   document.getElementById(`page-${pageId}`).classList.add('active');
+  animatePageSwitch(fromPage, pageId);
 
   document.querySelectorAll('.nav-item').forEach((nav) => {
     nav.classList.remove('active');
@@ -762,6 +830,7 @@ function showDetail(type, item) {
     page.classList.remove('active');
   });
   document.getElementById('page-detail').classList.add('active');
+  animatePageIn('detail', 'right');
   
   document.querySelectorAll('.nav-item').forEach((nav) => {
     nav.classList.remove('active');
@@ -776,7 +845,9 @@ function goBack() {
   document.querySelectorAll('.page').forEach((page) => {
     page.classList.remove('active');
   });
-  document.getElementById(`page-${currentPage}`).classList.add('active');
+  const page = document.getElementById(`page-${currentPage}`);
+  page.classList.add('active');
+  animatePageIn(currentPage, 'left');
   
   const navItems = document.querySelectorAll('.nav-item');
   const navMap = { 'eew': 0, 'eq': 1, 'map': 2, 'push': 3, 'settings': 4 };
@@ -784,10 +855,12 @@ function goBack() {
     navItems[navMap[currentPage]].classList.add('active');
   }
   updateNavBlob(document.body.classList.contains('floating-nav'));
-  // 从二级页返回地图页时重算尺寸，并恢复台风 / 晨昏线图层
+  // 从二级页返回地图页时重算尺寸，并恢复台风 / 晨昏线 / 天气图层
   if (currentPage === 'map' && mapPageInited && mainMapCtrl) {
     updateTyphoonAvailability();
     applyMapOverlays();
+    applyWeatherToMap();
+    renderMapWeatherAlert();
     setTimeout(() => { if (mainMapCtrl) mainMapCtrl.invalidate(); }, 60);
   }
 }
@@ -1041,21 +1114,36 @@ function toggleSwitch(id) {
   }
 
   // 其余开关一律实时持久化（eewCWA / soundEnabled / enableLogging /
-  // minimizeToTray / floatingNav / aiFullUrl / mapPageNotice / 地图分级开关）
+  // minimizeToTray / floatingNav / liquidGlass / aiFullUrl / mapPageNotice / 地图分级开关）
   settings[id] = isActive;
   persistSetting({ [id]: isActive });
 
   if (id === 'floatingNav') {
     updateNavLayout();
+  } else if (id === 'liquidGlass') {
+    applyAppearance();
   } else if (id === 'mapPageNotice') {
     updateMapSovereigntyNotice();
   } else if (id === 'typhoonEnabled' || id === 'terminatorEnabled') {
     updateTyphoonAvailability();
     applyMapOverlays();
+  } else if (['weatherEnabled', 'weatherAlertEnabled', 'weatherTempEnabled', 'weatherConditionEnabled', 'weatherRainEnabled'].includes(id)) {
+    updateWeatherAvailability();
+    if (!isWeatherFeatureEnabled()) {
+      if (mainMapCtrl && mainMapCtrl.clearWeather) mainMapCtrl.clearWeather();
+      renderMapWeatherAlert();
+    } else {
+      applyWeatherToMap();
+      renderMapWeatherAlert();
+      if (weatherDetailId && currentPage === 'weather-detail') renderWeatherDetailPage();
+      if (id === 'weatherEnabled') refreshWeatherData(true);
+    }
   } else if (['mapEnabled', 'mapPageEnabled', 'mapDetailEnabled', 'mapAlertEnabled'].includes(id)) {
     updateMapToggleStates();
     updateTyphoonAvailability();
     applyMapFeatureToggles();
+    applyWeatherToMap();
+    renderMapWeatherAlert();
   }
 }
 
@@ -1106,7 +1194,13 @@ const LIVE_TEXT_FIELDS = [
   { id: 'barkDeviceKey', key: 'barkDeviceKey' },
   { id: 'pushUrl', key: 'pushUrl' },
   { id: 'pushJsonTemplate', key: 'pushJsonTemplate', trim: false, wait: 800 },
-  { id: 'eqPushJsonTemplate', key: 'eqPushJsonTemplate', trim: false, wait: 800 }
+  { id: 'eqPushJsonTemplate', key: 'eqPushJsonTemplate', trim: false, wait: 800 },
+  // 和风天气 JWT 凭据（私钥保留换行，长文本延迟保存）
+  { id: 'qweatherApiHost', key: 'qweatherApiHost' },
+  { id: 'qweatherKeyId', key: 'qweatherKeyId' },
+  { id: 'qweatherDeveloperId', key: 'qweatherDeveloperId' },
+  { id: 'qweatherProjectId', key: 'qweatherProjectId' },
+  { id: 'qweatherPrivateKey', key: 'qweatherPrivateKey', trim: false, wait: 800 }
 ];
 
 // 地图服务商密钥（嵌套对象 mapApiKeys，任一变动都整体提交）
@@ -1121,8 +1215,11 @@ const MAP_KEY_FIELDS = [
 function onUserGeoFieldChanged() {
   updateMapSovereigntyNotice();
   if (mainMapCtrl && mapPageInited) {
-    mainMapCtrl.showUser(Number(settings.userLatitude), Number(settings.userLongitude));
+    mainMapCtrl.showUser(Number(settings.userLatitude), Number(settings.userLongitude), {
+      onClick: () => openWeatherDetail('user')
+    });
   }
+  refreshWeatherData(true);
 }
 
 function bindSelectLive(id, key, after) {
@@ -1237,6 +1334,11 @@ function bindLiveSettings() {
     onMapProviderChange();
     applySettingsToMaps();
   });
+  bindSelectLive('weatherSource', 'weatherSource', () => {
+    weatherLoadStamp = 0;
+    weatherByLocation = {};
+    refreshWeatherData(true);
+  });
 
   // 单选组：标题栏样式（即时预览+持久化）
   bindRadioLive('titleBarStyle', 'titleBarStyle', () => applyAppearance());
@@ -1277,6 +1379,10 @@ async function locateNow(fromSwitch = false) {
         persistSetting({ autoLocate: true, userLatitude: lat, userLongitude: lon });
       }
       updateMapSovereigntyNotice();
+      if (mainMapCtrl && mapPageInited) {
+        mainMapCtrl.showUser(lat, lon, { onClick: () => openWeatherDetail('user') });
+      }
+      refreshWeatherData(true);
       showToast(t('settings.autoLocate.success', label, latText, lonText), 'success');
     } else {
       finishFail();
@@ -1455,6 +1561,9 @@ function openMapPage() {
     updateTyphoonAvailability();
     applyMapOverlays();
     refreshTyphoonData();
+    applyWeatherToMap();
+    renderMapWeatherAlert();
+    refreshWeatherData();
     // 从关闭态恢复时，若实时预警仍在波形窗口内则恢复 P/S 波渲染
     if (liveAlertPayload && isLiveAlertRecent(liveAlertPayload)) {
       renderLiveWarning(liveAlertPayload, false);
@@ -1485,7 +1594,9 @@ function showMapPagePlaceholder(show) {
 function initMapPage() {
   const s = getMapSettings();
   mainMapCtrl = window.SeismicMap.create(document.getElementById('mainSeismicMap'), s);
-  mainMapCtrl.showUser(Number(s.userLatitude), Number(s.userLongitude));
+  mainMapCtrl.showUser(Number(s.userLatitude), Number(s.userLongitude), {
+    onClick: () => openWeatherDetail('user')
+  });
   applyMapSidebarState();
   mapReportsSig = '';
   mapSidebarSig = '';
@@ -1495,6 +1606,9 @@ function initMapPage() {
   updateTyphoonAvailability();
   applyMapOverlays();
   refreshTyphoonData();
+  applyWeatherToMap();
+  renderMapWeatherAlert();
+  refreshWeatherData();
   if (liveAlertPayload && isLiveAlertRecent(liveAlertPayload)) {
     mapStaticEewId = '__live__';
     renderLiveWarning(liveAlertPayload, false);
@@ -1507,7 +1621,13 @@ function initMapPage() {
   if (!typhoonRefreshTimer) {
     typhoonRefreshTimer = setInterval(() => {
       if (currentPage === 'map' && mapPageInited) refreshTyphoonData(true);
-    }, 10 * 60 * 1000);
+    }, 60 * 60 * 1000);
+  }
+  // 天气每 15 分钟自动更新（仅地图页激活时请求）
+  if (!weatherRefreshTimer) {
+    weatherRefreshTimer = setInterval(() => {
+      if (currentPage === 'map' && mapPageInited) refreshWeatherData(true);
+    }, 15 * 60 * 1000);
   }
 }
 
@@ -1634,7 +1754,7 @@ function applyMapOverlays() {
   mainMapCtrl.setTerminator(!!settings.terminatorEnabled);
   if (settings.typhoonEnabled !== false && mainMapCtrl.showTyphoons) {
     if (selectedHistoryTyphoon) {
-      mainMapCtrl.showTyphoonDetail(selectedHistoryTyphoon);
+      mainMapCtrl.showTyphoons(buildTyphoonDisplayList(), { detail: true });
     } else {
       mainMapCtrl.showTyphoons(activeTyphoons);
     }
@@ -1705,7 +1825,7 @@ function typhoonHistoryItemHtml(typhoon) {
   `;
 }
 
-// 历史台风：在地图上单独展示该台风的完整轨迹、当前位置、预测与风圈
+// 历史台风：在地图上展示该台风的完整轨迹，同时保留活跃台风
 async function showHistoryTyphoonOnMap(code) {
   if (!code || !mainMapCtrl) return;
   let detail = null;
@@ -1719,9 +1839,18 @@ async function showHistoryTyphoonOnMap(code) {
     return;
   }
   selectedHistoryTyphoon = detail;
-  mainMapCtrl.showTyphoonDetail(detail);
+  mainMapCtrl.showTyphoons(buildTyphoonDisplayList(), { detail: true });
+  mainMapCtrl.fitTyphoonTrack(detail);
   toggleTyphoonPanel(false);
   setTimeout(() => { if (mainMapCtrl) mainMapCtrl.invalidate(); }, 60);
+}
+
+// 地图上要绘制的台风列表：选中历史台风时与活跃台风合并，活跃台风始终保持展示
+function buildTyphoonDisplayList() {
+  if (!selectedHistoryTyphoon) return activeTyphoons;
+  const code = String(selectedHistoryTyphoon.code || '');
+  const activeList = activeTyphoons.filter((item) => String(item.code || '') !== code);
+  return activeList.concat([selectedHistoryTyphoon]);
 }
 
 function renderTyphoonPanel() {
@@ -1794,6 +1923,7 @@ async function openTyphoonDetail(code, keepHistory) {
   document.querySelectorAll('.page').forEach((page) => page.classList.remove('active'));
   const page = document.getElementById('page-typhoon-detail');
   if (page) page.classList.add('active');
+  animatePageIn('typhoon-detail', 'right');
   document.querySelectorAll('.nav-item').forEach((nav) => nav.classList.remove('active'));
   const navMap = document.getElementById('nav-map');
   if (navMap) navMap.classList.add('active');
@@ -1919,6 +2049,566 @@ function renderTyphoonDetailMap(typhoon) {
   }, 80);
 }
 
+/* ==================== 天气功能 ==================== */
+let weatherByLocation = {};
+let weatherAlertsByLocation = {};
+let weatherLoadStamp = 0;
+let weatherRefreshTimer = null;
+let weatherDetailId = null;
+let weatherCitySearchResults = [];
+
+// 和风天气预警颜色 → 本地图标文件名中的中文色名 / 拼音色名
+const WEATHER_ALERT_COLOR_ZH = {
+  blue: '蓝', green: '蓝', gray: '蓝', yellow: '黄', amber: '黄',
+  orange: '橙', red: '红', black: '红', purple: '红', white: '白'
+};
+const WEATHER_ALERT_COLOR_PY = {
+  blue: 'lan', green: 'lan', gray: 'lan', yellow: 'huang', amber: 'huang',
+  orange: 'cheng', red: 'hong', black: 'hong', purple: 'hong', white: 'bai'
+};
+const WEATHER_ALERT_SEVERITY = { extreme: 4, severe: 3, moderate: 2, minor: 1, unknown: 0 };
+
+function isWeatherFeatureEnabled() {
+  return settings.weatherEnabled !== false && isMapGlobalEnabled() && isMapPageEnabled();
+}
+
+function isWeatherAlertEnabled() {
+  return settings.weatherAlertEnabled !== false;
+}
+
+function getFollowedCities() {
+  const list = Array.isArray(settings.followedCities) ? settings.followedCities : [];
+  return list
+    .filter((city) => city && isFinite(Number(city.lat)) && isFinite(Number(city.lon)))
+    .slice(0, 20);
+}
+
+function buildWeatherLocations() {
+  const list = [];
+  const lat = parseFloat(settings.userLatitude);
+  const lon = parseFloat(settings.userLongitude);
+  if (isFinite(lat) && isFinite(lon)) {
+    list.push({ key: 'user', isUser: true, name: t('weather.currentLocation'), lat, lon });
+  }
+  getFollowedCities().forEach((city) => {
+    list.push({
+      key: 'city:' + String(city.id),
+      id: String(city.id),
+      isUser: false,
+      name: city.name || String(city.id),
+      admin1: city.admin1 || '',
+      country: city.country || '',
+      lat: Number(city.lat),
+      lon: Number(city.lon)
+    });
+  });
+  return list;
+}
+
+function weatherCategoryText(data) {
+  if (!data) return '';
+  const key = 'weather.cond.' + (data.category || 'cloudy');
+  const label = t(key);
+  return label && label !== key ? label : (data.text || '');
+}
+
+function weatherObsTimeText(time) {
+  if (!time) return '--';
+  const match = String(time).match(/(\d{2}):(\d{2})/);
+  return match ? `${match[1]}:${match[2]}` : '--';
+}
+
+function windDirectionText(deg) {
+  const value = Number(deg);
+  if (!isFinite(value)) return '';
+  const dirs = ['北', '东北', '东', '东南', '南', '西南', '西', '西北'];
+  return dirs[Math.round(((value % 360) + 360) % 360 / 45) % 8] + '风';
+}
+
+function formatWeatherCoord(lat, lon) {
+  const la = Number(lat);
+  const lo = Number(lon);
+  if (!isFinite(la) || !isFinite(lo)) return '';
+  return `${Math.abs(la).toFixed(2)}°${la >= 0 ? 'N' : 'S'} ${Math.abs(lo).toFixed(2)}°${lo >= 0 ? 'E' : 'W'}`;
+}
+
+// 和风天气预警类型 + 颜色 → Media/Weather warning 中的中国气象局预警图标
+function weatherAlertIconPath(alert) {
+  const type = String((alert && alert.typeName) || '');
+  const color = String((alert && alert.color) || '').toLowerCase();
+  const zh = WEATHER_ALERT_COLOR_ZH[color] || '蓝';
+  const py = WEATHER_ALERT_COLOR_PY[color] || 'lan';
+  const zhIcon = (base) => `Media/Weather warning/${base}_${zh}.svg`;
+  const pyIcon = (prefix, suffix = '') => `Media/Weather warning/${prefix}${py}${suffix}.svg`;
+  if (type.indexOf('台风') !== -1) return `Media/Weather warning/台风-${zh === '白' ? '白' : zh}.svg`;
+  if (type.indexOf('雷雨大风') !== -1) return pyIcon('leiyudafeng', 'se');
+  if (type.indexOf('大风') !== -1) return pyIcon('dafengyujing_');
+  if (type.indexOf('道路结冰') !== -1) return pyIcon('daolujiebingyujing_');
+  if (type.indexOf('大雾') !== -1) return pyIcon('dawuyujing_');
+  if (type.indexOf('干旱') !== -1) return pyIcon('ganhanyujing_');
+  if (type.indexOf('高温') !== -1) return pyIcon('gaowenyujing_');
+  if (type.indexOf('寒潮') !== -1) return pyIcon('hanchaoyujing_');
+  if (type.indexOf('霾') !== -1) return pyIcon('maiyujing_');
+  if (type.indexOf('沙尘暴') !== -1) return pyIcon('shachenbaoyujing_');
+  if (type.indexOf('暴雨') !== -1) return zhIcon('暴雨预警');
+  if (type.indexOf('暴雪') !== -1) return zhIcon('暴雪预警');
+  if (type.indexOf('冰雹') !== -1) return zhIcon('冰雹预警');
+  if (type.indexOf('雷电') !== -1) return zhIcon('雷电预警');
+  return pyIcon('qitayujing');
+}
+
+function weatherAlertSeverity(alert) {
+  return WEATHER_ALERT_SEVERITY[String((alert && alert.severity) || 'unknown').toLowerCase()] || 0;
+}
+
+// 抓取所有天气位置（当前定位 + 关注城市），缓存 15 分钟
+async function refreshWeatherData(force) {
+  if (!isWeatherFeatureEnabled() || !window.electronAPI.getWeather) return;
+  const now = Date.now();
+  if (!force && now - weatherLoadStamp < 15 * 60 * 1000) return;
+  weatherLoadStamp = now;
+  const locations = buildWeatherLocations();
+  const results = await Promise.all(locations.map(async (loc) => {
+    try {
+      const data = await window.electronAPI.getWeather({ lat: loc.lat, lon: loc.lon });
+      if (data && data.ok) return { key: loc.key, data };
+    } catch (error) {}
+    return null;
+  }));
+  results.forEach((item) => {
+    if (item) weatherByLocation[item.key] = { data: item.data, stamp: Date.now() };
+  });
+  await refreshUserWeatherAlerts();
+  applyWeatherToMap();
+  renderMapWeatherAlert();
+  if (weatherDetailId && currentPage === 'weather-detail') renderWeatherDetailPage();
+}
+
+// 和风天气未配置 / 请求失败时，使用 Open-Meteo 数据本地粗估的预警兜底
+function getEstimatedAlertsForLocation(key) {
+  const entry = weatherByLocation[key];
+  const list = entry && entry.data && Array.isArray(entry.data.estimatedAlerts)
+    ? entry.data.estimatedAlerts
+    : [];
+  return list;
+}
+
+// 当前定位城市的天气预警（地图左上角图标数据源）；关注城市仅在详情页按需获取
+async function refreshUserWeatherAlerts() {
+  if (!isWeatherAlertEnabled()) {
+    weatherAlertsByLocation.user = { alerts: [], ok: false, estimated: false, stamp: Date.now() };
+    return;
+  }
+  const lat = parseFloat(settings.userLatitude);
+  const lon = parseFloat(settings.userLongitude);
+  if (!isFinite(lat) || !isFinite(lon)) return;
+  let result = null;
+  if (window.electronAPI.getWeatherAlerts) {
+    try {
+      const res = await window.electronAPI.getWeatherAlerts({ lat, lon });
+      // 官方接口可用时以官方结果为准（返回空列表也表示当前无官方预警）
+      if (res && res.ok) result = { alerts: res.alerts || [], ok: true, estimated: false };
+    } catch (error) {}
+  }
+  if (!result) {
+    result = { alerts: getEstimatedAlertsForLocation('user'), ok: true, estimated: true };
+  }
+  weatherAlertsByLocation.user = { ...result, stamp: Date.now() };
+}
+
+async function ensureWeatherForLocation(loc, force) {
+  const entry = weatherByLocation[loc.key];
+  if (!force && entry && Date.now() - entry.stamp < 15 * 60 * 1000) return entry.data;
+  try {
+    const data = await window.electronAPI.getWeather({ lat: loc.lat, lon: loc.lon });
+    if (data && data.ok) {
+      weatherByLocation[loc.key] = { data, stamp: Date.now() };
+    }
+  } catch (error) {}
+  return weatherByLocation[loc.key] ? weatherByLocation[loc.key].data : null;
+}
+
+async function ensureWeatherAlertsForLocation(loc, force) {
+  if (!isWeatherAlertEnabled()) return [];
+  const cache = weatherAlertsByLocation[loc.key];
+  if (!force && cache && Date.now() - cache.stamp < 5 * 60 * 1000) return cache.alerts || [];
+  let result = null;
+  if (window.electronAPI.getWeatherAlerts) {
+    try {
+      const res = await window.electronAPI.getWeatherAlerts({ lat: loc.lat, lon: loc.lon });
+      if (res && res.ok) result = { alerts: res.alerts || [], ok: true, estimated: false };
+    } catch (error) {}
+  }
+  if (!result) {
+    result = { alerts: getEstimatedAlertsForLocation(loc.key), ok: true, estimated: true };
+  }
+  weatherAlertsByLocation[loc.key] = { ...result, stamp: Date.now() };
+  return result.alerts;
+}
+
+// 把天气气泡应用到地图（仅显示已开启的气温 / 天气）；有活跃地震预警时自动隐藏
+function applyWeatherToMap() {
+  if (!mainMapCtrl || !mainMapCtrl.showWeather) return;
+  if (!isWeatherFeatureEnabled()) {
+    if (mainMapCtrl.clearWeather) mainMapCtrl.clearWeather();
+    return;
+  }
+  // 活跃地震预警（P/S 波窗口内）展示期间收起天气气泡，预警结束后自动恢复
+  if (liveAlertPayload && isLiveAlertRecent(liveAlertPayload)) {
+    if (mainMapCtrl.clearWeather) mainMapCtrl.clearWeather();
+    return;
+  }
+  const opts = {
+    temp: settings.weatherTempEnabled !== false,
+    condition: settings.weatherConditionEnabled !== false
+  };
+  const list = [];
+  buildWeatherLocations().forEach((loc) => {
+    const entry = weatherByLocation[loc.key];
+    if (!entry || !entry.data || !entry.data.current) return;
+    list.push({
+      id: loc.key,
+      name: loc.name,
+      lat: loc.lat,
+      lon: loc.lon,
+      isUser: !!loc.isUser,
+      temp: entry.data.current.temp,
+      text: weatherCategoryText(entry.data.current),
+      onClick: () => openWeatherDetail(loc.key)
+    });
+  });
+  mainMapCtrl.showWeather(list, opts);
+}
+
+// 地图左上角天气预警图标：仅当前定位城市，关注城市只在详情页展示
+function renderMapWeatherAlert() {
+  const el = document.getElementById('mapWeatherAlert');
+  if (!el) return;
+  el.innerHTML = '';
+  if (!isWeatherFeatureEnabled() || !isWeatherAlertEnabled()) return;
+  const entry = weatherAlertsByLocation.user;
+  const alerts = entry && Array.isArray(entry.alerts) ? entry.alerts : [];
+  if (!alerts.length) return;
+  const sorted = alerts.slice().sort((a, b) => weatherAlertSeverity(b) - weatherAlertSeverity(a));
+  const first = sorted[0];
+  const img = document.createElement('img');
+  img.src = weatherAlertIconPath(first);
+  img.alt = (first.typeName || '') + '预警';
+  img.title = first.headline || ((first.typeName || '') + '预警');
+  el.appendChild(img);
+  if (alerts.length > 1) {
+    const more = document.createElement('span');
+    more.className = 'mwa-more';
+    more.textContent = '+' + (alerts.length - 1);
+    el.appendChild(more);
+  }
+  if (entry.estimated) {
+    const tag = document.createElement('span');
+    tag.className = 'mwa-estimated';
+    tag.textContent = t('weather.estimated.badge');
+    tag.title = t('weather.estimated.mapHint');
+    el.appendChild(tag);
+  }
+}
+
+function updateWeatherAvailability() {
+  const enabled = settings.weatherEnabled !== false;
+  ['weatherAlertRow', 'weatherTempRow', 'weatherConditionRow', 'weatherRainRow'].forEach((rowId) => {
+    const row = document.getElementById(rowId);
+    if (row) row.classList.toggle('disabled-row', !enabled);
+  });
+}
+
+async function openWeatherDetail(key) {
+  if (!isWeatherFeatureEnabled()) return;
+  const loc = buildWeatherLocations().find((item) => item.key === key);
+  if (!loc) return;
+  if (currentPage !== 'weather-detail') previousPage = currentPage;
+  currentPage = 'weather-detail';
+  document.querySelectorAll('.page').forEach((page) => page.classList.remove('active'));
+  const page = document.getElementById('page-weather-detail');
+  if (page) page.classList.add('active');
+  animatePageIn('weather-detail', 'right');
+  document.querySelectorAll('.nav-item').forEach((nav) => nav.classList.remove('active'));
+  const navMap = document.getElementById('nav-map');
+  if (navMap) navMap.classList.add('active');
+  updateNavBlob(document.body.classList.contains('floating-nav'));
+
+  weatherDetailId = key;
+  const tempEl = document.getElementById('weatherTemp');
+  if (tempEl) tempEl.textContent = t('weather.loading');
+  const data = await ensureWeatherForLocation(loc, true);
+  await ensureWeatherAlertsForLocation(loc, true);
+  if (weatherDetailId !== key) return;
+  if (!data) {
+    showToast(t('weather.loadFail'), 'error');
+    goBack();
+    return;
+  }
+  renderWeatherDetailPage();
+}
+
+function renderWeatherDetailPage() {
+  if (!weatherDetailId) return;
+  const loc = buildWeatherLocations().find((item) => item.key === weatherDetailId);
+  const entry = weatherByLocation[weatherDetailId];
+  if (!loc || !entry || !entry.data || !entry.data.current) return;
+  const data = entry.data;
+  const current = data.current;
+  const today = Array.isArray(data.daily) && data.daily.length ? data.daily[0] : {};
+
+  const hero = document.getElementById('weatherHero');
+  if (hero) {
+    const cat = current.category || 'cloudy';
+    hero.className = 'weather-hero wbg-' + cat + (current.isDay === false ? ' weather-night' : '');
+  }
+  const tempEl = document.getElementById('weatherTemp');
+  if (tempEl) {
+    const temp = Number(current.temp);
+    tempEl.innerHTML = (isFinite(temp) ? Math.round(temp) : '--') +
+      '<span class="weather-unit">°</span>';
+  }
+  const cityEl = document.getElementById('weatherCity');
+  if (cityEl) cityEl.textContent = loc.isUser ? t('weather.currentLocation') : (loc.name || '');
+  const coordEl = document.getElementById('weatherCoord');
+  if (coordEl) coordEl.textContent = formatWeatherCoord(loc.lat, loc.lon);
+  const condEl = document.getElementById('weatherCond');
+  if (condEl) {
+    const label = weatherCategoryText(current);
+    condEl.textContent = label ? label : '--';
+    condEl.style.display = label ? '' : 'none';
+  }
+
+  renderWeatherAlertCards(loc);
+  renderWeatherCards(loc, data, today);
+  renderWeatherRain(loc, data);
+}
+
+function renderWeatherAlertCards(loc) {
+  const el = document.getElementById('weatherAlertList');
+  if (!el) return;
+  el.innerHTML = '';
+  if (!isWeatherAlertEnabled()) return;
+  const entry = weatherAlertsByLocation[loc.key];
+  const alerts = entry && Array.isArray(entry.alerts) ? entry.alerts : [];
+  if (!alerts.length) return;
+  const estimated = !!entry.estimated;
+  const sorted = alerts.slice().sort((a, b) => weatherAlertSeverity(b) - weatherAlertSeverity(a));
+  const notice = estimated
+    ? `<div class="weather-alert-notice">${escapeHtml(t('weather.estimated.notice'))}</div>`
+    : '';
+  el.innerHTML = notice + sorted.map((alert) => {
+    const meta = [];
+    if (estimated) meta.push(t('weather.estimated.badge'));
+    else if (alert.sender) meta.push(alert.sender);
+    if (alert.issuedTime) meta.push(t('weather.alert.issued', alert.issuedTime));
+    if (alert.expireTime) meta.push(t('weather.alert.expire', alert.expireTime));
+    const text = alert.description || alert.instruction || '';
+    return `
+      <div class="weather-alert-card">
+        <img src="${escapeHtml(weatherAlertIconPath(alert))}" alt="${escapeHtml((alert.typeName || '') + '预警')}">
+        <div style="min-width:0;flex:1;">
+          <div class="wac-title">${escapeHtml(alert.headline || ((alert.typeName || '') + '预警'))}</div>
+          <div class="wac-meta">${escapeHtml(meta.join(' · '))}</div>
+          <div class="wac-text">${escapeHtml(text)}</div>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function renderWeatherCards(loc, data, today) {
+  const el = document.getElementById('weatherCards');
+  if (!el) return;
+  const current = data.current || {};
+  const isQWeather = data.source === 'qweather';
+  const windUnit = isQWeather ? 'km/h' : 'm/s';
+  const cards = [];
+  const push = (label, value, extra) => {
+    if (value === undefined || value === null || value === '' || value === '--') return;
+    cards.push({ label, value, extra: extra || '' });
+  };
+  const num = (value, digits, unit) => {
+    const n = Number(value);
+    return isFinite(n) ? n.toFixed(digits) + unit : null;
+  };
+  push(t('weather.card.feelsLike'), num(current.feelsLike, 0, '°C'));
+  push(t('weather.card.humidity'), num(current.humidity, 0, '%'));
+  const windText = num(current.windSpeed, isQWeather ? 0 : 1, windUnit);
+  const windDir = isQWeather ? (current.windDir || '') : windDirectionText(current.windDir);
+  push(t('weather.card.wind'), windText, windDir);
+  push(t('weather.card.pressure'), num(current.pressure, 0, ' hPa'));
+  push(t('weather.card.visibility'), num(current.visibility, 1, ' km'));
+  push(t('weather.card.precip'), num(current.precip, 1, ' mm'));
+  if (isFinite(Number(today.tempMax)) || isFinite(Number(today.tempMin))) {
+    const max = isFinite(Number(today.tempMax)) ? Math.round(Number(today.tempMax)) + '°' : '--';
+    const min = isFinite(Number(today.tempMin)) ? Math.round(Number(today.tempMin)) + '°' : '--';
+    push(t('weather.card.today'), max + ' / ' + min);
+  }
+  const sunrise = today.sunrise ? weatherObsTimeText(today.sunrise) : '';
+  const sunset = today.sunset ? weatherObsTimeText(today.sunset) : '';
+  if (sunrise || sunset) push(t('weather.card.sun'), (sunrise || '--') + ' / ' + (sunset || '--'));
+  push(t('weather.card.uv'), num(today.uvIndex, 1, ''));
+  push(t('weather.card.updated'), weatherObsTimeText(current.time));
+  el.innerHTML = cards.map((card) => `
+    <div class="weather-card">
+      <div class="wc-label">${escapeHtml(card.label)}</div>
+      <div class="wc-value">${escapeHtml(card.value)}</div>
+      ${card.extra ? `<div class="wc-extra">${escapeHtml(card.extra)}</div>` : ''}
+    </div>
+  `).join('');
+}
+
+function renderWeatherRain(loc, data) {
+  const section = document.getElementById('weatherRainSection');
+  const el = document.getElementById('weatherRainList');
+  if (!section || !el) return;
+  const hourly = Array.isArray(data.hourly) ? data.hourly : [];
+  if (settings.weatherRainEnabled === false || !hourly.length) {
+    section.style.display = 'none';
+    el.innerHTML = '';
+    return;
+  }
+  section.style.display = '';
+  el.innerHTML = hourly.map((hour) => {
+    const prob = Number(hour.prob);
+    const mm = Number(hour.precip);
+    const percent = isFinite(prob) ? Math.max(0, Math.min(100, prob)) : 0;
+    const timeText = hour.time ? String(hour.time).slice(11, 16) : '--';
+    return `
+      <div class="weather-rain-item">
+        <div class="wri-time">${escapeHtml(timeText)}</div>
+        <div class="wri-bar"><div class="wri-fill" style="height:${percent}%;"></div></div>
+        <div class="wri-prob">${isFinite(prob) ? Math.round(prob) + '%' : '--'}</div>
+        <div class="wri-mm">${isFinite(mm) ? mm.toFixed(1) + 'mm' : ''}</div>
+      </div>
+    `;
+  }).join('');
+}
+
+/* ----- 关注城市管理 ----- */
+
+function renderFollowedCities() {
+  const el = document.getElementById('weatherCityList');
+  if (!el) return;
+  const list = getFollowedCities();
+  if (!list.length) {
+    el.innerHTML = `<div class="wcm-empty">${escapeHtml(t('weather.city.empty'))}</div>`;
+    return;
+  }
+  el.innerHTML = list.map((city) => {
+    const sub = [city.admin1, city.country].filter(Boolean).join(' · ');
+    return `
+      <div class="wcm-item">
+        <span>${escapeHtml(city.name || '')}</span>
+        ${sub ? `<span class="wcm-item-sub">${escapeHtml(sub)}</span>` : ''}
+        <button type="button" class="wcm-remove" onclick="removeFollowedCity('${escapeHtml(String(city.id))}')"
+          title="${escapeHtml(t('weather.city.remove'))}">×</button>
+      </div>
+    `;
+  }).join('') + `<div class="wcm-empty">${escapeHtml(t('weather.city.count', list.length, 20))}</div>`;
+}
+
+function renderWeatherCityResults() {
+  const el = document.getElementById('weatherCityResults');
+  if (!el) return;
+  if (!weatherCitySearchResults.length) {
+    el.innerHTML = '';
+    return;
+  }
+  el.innerHTML = weatherCitySearchResults.map((city, index) => {
+    const sub = [city.admin1, city.country].filter(Boolean).join(' · ');
+    return `
+      <button type="button" class="wcm-result" onclick="addFollowedCity(${index})">
+        <span>${escapeHtml(city.name || '')}</span>
+        ${sub ? `<span class="wcm-result-sub">${escapeHtml(sub)}</span>` : ''}
+      </button>
+    `;
+  }).join('');
+}
+
+async function searchWeatherCity() {
+  const queryEl = document.getElementById('weatherCityQuery');
+  const resultsEl = document.getElementById('weatherCityResults');
+  const query = queryEl ? queryEl.value.trim() : '';
+  if (!query || !window.electronAPI.searchWeatherCity) return;
+  if (resultsEl) resultsEl.innerHTML = `<div class="wcm-empty">${escapeHtml(t('weather.city.searching'))}</div>`;
+  try {
+    const results = await window.electronAPI.searchWeatherCity(query);
+    weatherCitySearchResults = Array.isArray(results) ? results : [];
+  } catch (error) {
+    weatherCitySearchResults = [];
+  }
+  renderWeatherCityResults();
+  if (!weatherCitySearchResults.length && resultsEl) {
+    resultsEl.innerHTML = `<div class="wcm-empty">${escapeHtml(t('weather.city.noResult'))}</div>`;
+  }
+}
+
+function addFollowedCity(index) {
+  const city = weatherCitySearchResults[index];
+  if (!city) return;
+  const list = getFollowedCities();
+  if (list.length >= 20) {
+    showToast(t('weather.city.max'), 'error');
+    return;
+  }
+  if (list.some((item) => String(item.id) === String(city.id))) {
+    showToast(t('weather.city.exists'), 'error');
+    return;
+  }
+  const next = list.concat([{
+    id: String(city.id),
+    name: city.name,
+    admin1: city.admin1,
+    country: city.country,
+    lat: Number(city.lat),
+    lon: Number(city.lon),
+    timezone: city.timezone || ''
+  }]);
+  settings.followedCities = next;
+  persistSetting({ followedCities: next });
+  renderFollowedCities();
+  refreshWeatherData(true);
+}
+
+function removeFollowedCity(id) {
+  const next = getFollowedCities().filter((item) => String(item.id) !== String(id));
+  settings.followedCities = next;
+  persistSetting({ followedCities: next });
+  renderFollowedCities();
+  refreshWeatherData(true);
+}
+
+async function testQweatherAlerts() {
+  const statusEl = document.getElementById('qweatherTestStatus');
+  const lat = parseFloat(settings.userLatitude);
+  const lon = parseFloat(settings.userLongitude);
+  if (!isFinite(lat) || !isFinite(lon)) {
+    showToast(t('weather.testFail'), 'error');
+    return;
+  }
+  if (statusEl) {
+    statusEl.textContent = t('weather.testing');
+    statusEl.style.color = '#94a3b8';
+  }
+  try {
+    const res = await window.electronAPI.getWeatherAlerts({ lat, lon });
+    if (!res || !res.ok) {
+      const msg = res && res.reason === 'no-credentials' ? t('weather.noCredentials') : t('weather.testFail');
+      if (statusEl) { statusEl.textContent = msg; statusEl.style.color = '#fca5a5'; }
+      showToast(msg, 'error');
+      return;
+    }
+    const count = Array.isArray(res.alerts) ? res.alerts.length : 0;
+    if (statusEl) { statusEl.textContent = t('weather.testOk', count); statusEl.style.color = '#34d399'; }
+    showToast(t('weather.testOk', count), 'success');
+  } catch (error) {
+    if (statusEl) { statusEl.textContent = t('weather.testFail'); statusEl.style.color = '#fca5a5'; }
+    showToast(t('weather.testFail'), 'error');
+  }
+}
+
 function showLatestEewMarker() {
   if (!mainMapCtrl) return;
   const eew = allEEWData && allEEWData[0];
@@ -1991,6 +2681,8 @@ function handleLiveWavesExpired() {
   if (mainMapCtrl) {
     mainMapCtrl.clearCityIntensity();
     syncLatestEewMarker();
+    // 地震预警结束，恢复天气气泡
+    applyWeatherToMap();
   }
 }
 
@@ -2041,6 +2733,8 @@ function renderLiveWarning(payload, panToEvent) {
 
   if (panToEvent) mainMapCtrl.panTo(coord.lat, coord.lon, Math.max(mainMapCtrl.map ? mainMapCtrl.map.getZoom() : 5, 7));
   updateWaveStatus();
+  // 地震预警展示期间收起天气气泡
+  applyWeatherToMap();
 }
 
 function updateWaveStatus() {
@@ -2052,7 +2746,12 @@ function updateWaveStatus() {
     return;
   }
   if (!isLiveAlertRecent(liveAlertPayload)) {
-    panel.classList.remove('active');
+    // 预警窗口结束：清理波形/状态卡并恢复天气气泡
+    if (liveAlertPayload) {
+      handleLiveWavesExpired();
+    } else {
+      panel.classList.remove('active');
+    }
     return;
   }
   const payload = liveAlertPayload;
@@ -2133,12 +2832,18 @@ function updateDetailMap(item) {
 function applySettingsToMaps() {
   if (mainMapCtrl) {
     mainMapCtrl.applySettings(settings);
-    mainMapCtrl.showUser(Number(settings.userLatitude), Number(settings.userLongitude));
+    mainMapCtrl.showUser(Number(settings.userLatitude), Number(settings.userLongitude), {
+      onClick: () => openWeatherDetail('user')
+    });
     setTimeout(() => mainMapCtrl.invalidate(), 50);
   }
   if (detailMapCtrl) {
     detailMapCtrl.applySettings(settings);
     setTimeout(() => detailMapCtrl.invalidate(), 50);
+  }
+  if (typhoonDetailCtrl) {
+    typhoonDetailCtrl.applySettings(settings);
+    setTimeout(() => typhoonDetailCtrl.invalidate(), 50);
   }
 }
 
@@ -2489,6 +3194,7 @@ function resetSettings() {
     try {
       window.electronAPI.resetSettings();
       loadSettings();
+      applySettingsToMaps();
       showToast(t('alert.reset.success'), 'success');
     } catch (error) {
       console.error('Failed to reset settings:', error);

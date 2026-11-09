@@ -195,6 +195,22 @@
       display: flex;
     }
 
+    /* ========== 页面切换过渡：按导航顺序左右滑入，体现前进/后退方向 ========== */
+    .page.active.page-enter-right {
+      animation: pageSlideInRight 0.26s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+    }
+    .page.active.page-enter-left {
+      animation: pageSlideInLeft 0.26s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+    }
+    @keyframes pageSlideInRight {
+      from { opacity: 0.35; transform: translateX(30px); }
+      to { opacity: 1; transform: none; }
+    }
+    @keyframes pageSlideInLeft {
+      from { opacity: 0.35; transform: translateX(-30px); }
+      to { opacity: 1; transform: none; }
+    }
+
     .list-container {
       flex: 1;
       overflow-y: auto;
@@ -1503,6 +1519,43 @@
       white-space: nowrap;
     }
     .map-legend-item svg { flex-shrink: 0; }
+    /* 地图左上角天气预警图标（仅当前定位城市） */
+    .map-weather-alert {
+      position: absolute;
+      left: 12px;
+      /* 位于 Leaflet 左上角缩放控件下方，避免遮挡 */
+      top: 82px;
+      z-index: 620;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 7px 9px;
+      border-radius: 14px;
+      background: rgba(15, 23, 42, 0.78);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+      pointer-events: none;
+    }
+    .map-weather-alert:empty { display: none; }
+    .map-weather-alert img { width: 34px; height: 34px; display: block; }
+    .map-weather-alert .mwa-more {
+      font-size: 11px;
+      font-weight: 700;
+      color: #cbd5e1;
+      padding: 0 3px;
+    }
+    .map-weather-alert .mwa-estimated {
+      font-size: 10px;
+      font-weight: 700;
+      color: #fcd34d;
+      background: rgba(245, 158, 11, 0.16);
+      border: 1px solid rgba(245, 158, 11, 0.5);
+      border-radius: 8px;
+      padding: 2px 6px;
+      white-space: nowrap;
+    }
     .map-wave-status {
       position: absolute;
       right: 12px;
@@ -1922,6 +1975,275 @@
       .typhoon-detail-map-card { height: 220px; }
     }
 
+    /* ========== 天气详情页 ========== */
+    #page-weather-detail { overflow: hidden; }
+    #page-weather-detail .weather-detail-container {
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      overflow-y: auto;
+      padding: 20px;
+    }
+    .weather-hero {
+      position: relative;
+      flex-shrink: 0;
+      min-height: 300px;
+      border-radius: 24px;
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      isolation: isolate;
+      background: linear-gradient(160deg, #1b2a4a, #0b1220);
+    }
+    .weather-hero-bg {
+      position: absolute;
+      inset: 0;
+      z-index: 0;
+      overflow: hidden;
+    }
+    .weather-hero-content {
+      position: relative;
+      z-index: 2;
+      text-align: center;
+      padding: 26px 20px;
+    }
+    .weather-temp {
+      font-size: 96px;
+      line-height: 1;
+      font-weight: 800;
+      letter-spacing: -0.04em;
+      color: #f8fafc;
+      text-shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
+    }
+    .weather-temp .weather-unit {
+      font-size: 30px;
+      font-weight: 600;
+      vertical-align: 30px;
+      opacity: 0.85;
+    }
+    .weather-city { font-size: 20px; font-weight: 700; color: #f1f5f9; margin-top: 10px; }
+    .weather-coord { font-size: 12.5px; color: #cbd5e1; margin-top: 5px; letter-spacing: 0.03em; }
+    .weather-cond {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 12px;
+      padding: 5px 13px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.14);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      font-size: 12.5px;
+      color: #e2e8f0;
+    }
+    /* 天气动效背景 */
+    .weather-hero.wbg-sunny .weather-hero-bg {
+      background: radial-gradient(circle at 72% 16%, rgba(251, 191, 36, 0.5), rgba(251, 191, 36, 0.12) 34%, transparent 64%),
+        linear-gradient(160deg, #2a4a75, #0b1220);
+    }
+    .weather-hero.wbg-sunny .weather-hero-bg::before {
+      content: '';
+      position: absolute;
+      width: 460px;
+      height: 460px;
+      right: -110px;
+      top: -160px;
+      border-radius: 50%;
+      background: conic-gradient(from 0deg,
+        rgba(251, 191, 36, 0) 0deg, rgba(251, 191, 36, 0.24) 18deg,
+        rgba(251, 191, 36, 0) 40deg, rgba(251, 191, 36, 0.2) 200deg,
+        rgba(251, 191, 36, 0) 230deg);
+      animation: weatherSunSpin 18s linear infinite;
+    }
+    @keyframes weatherSunSpin { to { transform: rotate(360deg); } }
+    .weather-hero.wbg-partly .weather-hero-bg,
+    .weather-hero.wbg-cloudy .weather-hero-bg,
+    .weather-hero.wbg-overcast .weather-hero-bg {
+      background: linear-gradient(160deg, #3b5578, #0b1220);
+    }
+    .weather-hero.wbg-overcast .weather-hero-bg { background: linear-gradient(160deg, #2b3b4e, #090e18); }
+    .weather-hero.wbg-partly .weather-hero-bg::before,
+    .weather-hero.wbg-partly .weather-hero-bg::after,
+    .weather-hero.wbg-cloudy .weather-hero-bg::before,
+    .weather-hero.wbg-cloudy .weather-hero-bg::after,
+    .weather-hero.wbg-overcast .weather-hero-bg::before,
+    .weather-hero.wbg-overcast .weather-hero-bg::after {
+      content: '';
+      position: absolute;
+      border-radius: 50%;
+      filter: blur(28px);
+      background: rgba(203, 213, 225, 0.32);
+    }
+    .weather-hero.wbg-partly .weather-hero-bg::before,
+    .weather-hero.wbg-cloudy .weather-hero-bg::before,
+    .weather-hero.wbg-overcast .weather-hero-bg::before {
+      width: 280px;
+      height: 140px;
+      left: -120px;
+      top: 18%;
+      animation: weatherCloudDrift 16s linear infinite;
+    }
+    .weather-hero.wbg-partly .weather-hero-bg::after,
+    .weather-hero.wbg-cloudy .weather-hero-bg::after,
+    .weather-hero.wbg-overcast .weather-hero-bg::after {
+      width: 230px;
+      height: 118px;
+      right: -100px;
+      top: 46%;
+      animation: weatherCloudDrift 12s linear infinite reverse;
+    }
+    @keyframes weatherCloudDrift {
+      from { transform: translateX(-30px); }
+      to { transform: translateX(210px); }
+    }
+    .weather-hero.wbg-rain .weather-hero-bg { background: linear-gradient(160deg, #243b55, #0a1120); }
+    .weather-hero.wbg-rain .weather-hero-bg::after {
+      content: '';
+      position: absolute;
+      inset: -20%;
+      background-image: repeating-linear-gradient(105deg,
+        rgba(148, 197, 255, 0.22) 0 1px, transparent 1px 18px);
+      animation: weatherRainFall 0.9s linear infinite;
+    }
+    @keyframes weatherRainFall {
+      from { transform: translate3d(0, -10px, 0); }
+      to { transform: translate3d(-18px, 40px, 0); }
+    }
+    .weather-hero.wbg-snow .weather-hero-bg { background: linear-gradient(160deg, #334a66, #0b1220); }
+    .weather-hero.wbg-snow .weather-hero-bg::after {
+      content: '';
+      position: absolute;
+      inset: -15%;
+      background-image:
+        radial-gradient(circle, rgba(255, 255, 255, 0.75) 2px, transparent 2.4px),
+        radial-gradient(circle, rgba(255, 255, 255, 0.45) 1.4px, transparent 1.8px);
+      background-size: 34px 34px, 22px 22px;
+      animation: weatherSnowFall 9s linear infinite;
+    }
+    @keyframes weatherSnowFall {
+      from { transform: translateY(-10%); }
+      to { transform: translateY(10%); }
+    }
+    .weather-hero.wbg-thunder .weather-hero-bg { background: linear-gradient(160deg, #1b1f33, #080a12); }
+    .weather-hero.wbg-thunder .weather-hero-bg::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: rgba(191, 219, 254, 0.55);
+      opacity: 0;
+      animation: weatherFlash 4.5s ease-in-out infinite;
+    }
+    @keyframes weatherFlash {
+      0%, 86%, 96%, 100% { opacity: 0; }
+      88% { opacity: 0.35; }
+      92% { opacity: 0.14; }
+      94% { opacity: 0.5; }
+    }
+    .weather-hero.wbg-fog .weather-hero-bg { background: linear-gradient(160deg, #4a5b6e, #0d1420); }
+    .weather-hero.wbg-fog .weather-hero-bg::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(90deg,
+        rgba(203, 213, 225, 0) 0%, rgba(203, 213, 225, 0.28) 45%, rgba(203, 213, 225, 0) 100%);
+      animation: weatherFogDrift 10s ease-in-out infinite alternate;
+    }
+    @keyframes weatherFogDrift {
+      from { transform: translateX(-22%); }
+      to { transform: translateX(22%); }
+    }
+    .weather-hero.weather-night .weather-hero-bg { filter: brightness(0.66) saturate(0.85); }
+    .weather-cards {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+      gap: 12px;
+      flex-shrink: 0;
+    }
+    .weather-card {
+      padding: 14px 16px;
+      border-radius: 16px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+    }
+    .weather-card .wc-label { font-size: 11.5px; color: #94a3b8; letter-spacing: 0.03em; }
+    .weather-card .wc-value { font-size: 20px; font-weight: 700; color: #f1f5f9; margin-top: 6px; }
+    .weather-card .wc-extra { font-size: 11.5px; color: #cbd5e1; margin-top: 4px; }
+    .weather-section {
+      border-radius: 18px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      padding: 16px 18px;
+      flex-shrink: 0;
+    }
+    .weather-section h3 { margin: 0 0 12px; font-size: 14px; font-weight: 700; color: #cbd5e1; }
+    .weather-alert-list { display: flex; flex-direction: column; gap: 10px; flex-shrink: 0; }
+    .weather-alert-notice {
+      font-size: 12px;
+      line-height: 1.7;
+      color: #fcd34d;
+      background: rgba(245, 158, 11, 0.12);
+      border: 1px solid rgba(245, 158, 11, 0.4);
+      border-radius: 12px;
+      padding: 9px 12px;
+    }
+    .weather-alert-card {
+      display: flex;
+      gap: 12px;
+      padding: 14px 16px;
+      border-radius: 16px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+    }
+    .weather-alert-card img { width: 40px; height: 40px; flex-shrink: 0; }
+    .weather-alert-card .wac-title { font-size: 13.5px; font-weight: 700; color: #f8fafc; }
+    .weather-alert-card .wac-meta { font-size: 11.5px; color: #94a3b8; margin-top: 3px; }
+    .weather-alert-card .wac-text {
+      font-size: 12px;
+      line-height: 1.7;
+      color: #cbd5e1;
+      margin-top: 7px;
+      white-space: pre-line;
+    }
+    .weather-rain-list {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+      gap: 10px;
+    }
+    .weather-rain-item {
+      text-align: center;
+      padding: 10px 6px;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+    .weather-rain-item .wri-time { font-size: 11px; color: #94a3b8; }
+    .weather-rain-item .wri-bar {
+      height: 52px;
+      margin: 7px auto 5px;
+      width: 10px;
+      border-radius: 6px;
+      background: rgba(96, 165, 250, 0.18);
+      position: relative;
+      overflow: hidden;
+    }
+    .weather-rain-item .wri-fill {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: linear-gradient(180deg, #60a5fa, #2563eb);
+      border-radius: 6px;
+    }
+    .weather-rain-item .wri-prob { font-size: 11.5px; font-weight: 700; color: #93c5fd; }
+    .weather-rain-item .wri-mm { font-size: 10.5px; color: #94a3b8; }
+    .weather-empty-hint { font-size: 12px; color: #94a3b8; padding: 8px 2px; }
+    @media (max-width: 720px) {
+      .weather-temp { font-size: 72px; }
+      .weather-hero { min-height: 250px; }
+    }
+
     /* ========== 详情页地图 ========== */
     .detail-map-card {
       position: relative;
@@ -2022,6 +2344,66 @@
     .map-key-row .settings-input { width: 260px; }
     .settings-row.map-sub-toggle > .settings-label { padding-left: 18px; font-weight: 400; color: #cbd5e1; }
     .settings-row.map-sub-toggle.disabled-row { opacity: 0.4; pointer-events: none; }
+    .settings-row.weather-sub-toggle > .settings-label { padding-left: 18px; font-weight: 400; color: #cbd5e1; }
+    .settings-row.weather-sub-toggle.disabled-row { opacity: 0.4; pointer-events: none; }
+    .settings-row.weather-field-row { align-items: flex-start; }
+    .settings-row.weather-field-row .settings-input { width: 280px; }
+    .weather-pem-input {
+      width: 320px;
+      min-height: 78px;
+      resize: vertical;
+      font-family: Consolas, monospace;
+      font-size: 11.5px;
+      line-height: 1.5;
+    }
+    .weather-city-manager { width: 360px; max-width: 100%; }
+    .wcm-search { display: flex; gap: 8px; }
+    .wcm-search .settings-input { flex: 1; width: auto; }
+    .wcm-results { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+    .wcm-result {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 10px;
+      border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(255, 255, 255, 0.06);
+      cursor: pointer;
+      font-size: 12px;
+      color: #e2e8f0;
+      text-align: left;
+    }
+    .wcm-result:hover { background: rgba(59, 130, 246, 0.25); }
+    .wcm-result .wcm-result-sub { color: #94a3b8; font-size: 11px; }
+    .wcm-list { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; }
+    .wcm-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 10px;
+      border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.05);
+      font-size: 12.5px;
+      color: #e2e8f0;
+    }
+    .wcm-item .wcm-item-sub { color: #94a3b8; font-size: 11px; }
+    .wcm-remove {
+      margin-left: auto;
+      width: 22px;
+      height: 22px;
+      flex-shrink: 0;
+      border: none;
+      border-radius: 50%;
+      background: rgba(239, 68, 68, 0.22);
+      color: #fca5a5;
+      cursor: pointer;
+      font-size: 13px;
+      line-height: 1;
+      padding: 0;
+    }
+    .wcm-remove:hover { background: rgba(239, 68, 68, 0.6); color: #fff; }
+    .wcm-empty { font-size: 12px; color: #94a3b8; }
     .map-hint-text {
       flex: 1;
       font-size: 12px;
@@ -2084,9 +2466,548 @@
     .ob-btn:hover { background: rgba(255, 255, 255, 0.16); }
     .ob-btn.primary { background: rgba(59, 130, 246, 0.92); border-color: rgba(59, 130, 246, 0.92); color: #fff; }
     .ob-btn.primary:hover { background: #3b82f6; }
+
+    /* ==========================================================
+       皮肤系统与液态玻璃材质
+       ----------------------------------------------------------
+       经典蓝 / 暗夜黑 / 极光白 三种皮肤共用一套语义变量；
+       开启「液态玻璃 UI（Beta）」后，所有面板材质统一替换为
+       与悬浮底栏一致的玻璃材质，配色随皮肤自动适配。
+       ========================================================== */
+    body[data-skin] {
+      background: var(--app-bg);
+      color: var(--text-1);
+    }
+
+    /* ---------- 经典蓝（默认） ---------- */
+    body[data-skin="blue"] {
+      color-scheme: dark;
+      --app-bg: linear-gradient(135deg, #0f172a 0%, #1e1b4b 50%, #0f172a 100%);
+      --app-solid-bg: #0f172a;
+      --text-1: #ffffff;
+      --text-2: #e2e8f0;
+      --text-3: #9ca3af;
+      --text-4: #94a3b8;
+      --surface: rgba(255, 255, 255, 0.08);
+      --surface-2: rgba(255, 255, 255, 0.05);
+      --surface-hover: rgba(255, 255, 255, 0.14);
+      --border: rgba(255, 255, 255, 0.15);
+      --border-soft: rgba(255, 255, 255, 0.1);
+      --divider: #2d3748;
+      --divider-strong: #374151;
+      --field: rgba(0, 0, 0, 0.3);
+      --field-border: rgba(255, 255, 255, 0.2);
+      --field-option-bg: #1e293b;
+      --titlebar-bg: rgba(255, 255, 255, 0.05);
+      --titlebar-border: rgba(255, 255, 255, 0.1);
+      --nav-bg: rgba(255, 255, 255, 0.05);
+      --nav-border: rgba(255, 255, 255, 0.1);
+      --nav-item-bg: rgba(0, 0, 0, 0.2);
+      --nav-item-border: rgba(255, 255, 255, 0.1);
+      --nav-item-text: #9ca3af;
+      --nav-float-bg: rgba(255, 255, 255, 0.12);
+      --nav-float-border: rgba(255, 255, 255, 0.22);
+      --nav-float-shadow: 0 12px 40px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+      --nav-float-active-text: #ffffff;
+      --nav-blob-grad: linear-gradient(135deg, rgba(59, 130, 246, 0.5), rgba(37, 99, 235, 0.28));
+      --nav-blob-border: rgba(96, 165, 250, 0.55);
+      --nav-blob-shadow: 0 8px 26px rgba(59, 130, 246, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+      --accent: #3b82f6;
+      --accent-text: #3b82f6;
+      --accent-soft: rgba(59, 130, 246, 0.2);
+      --accent-border: rgba(59, 130, 246, 0.5);
+      --primary: rgba(59, 130, 246, 0.8);
+      --primary-hover: #3b82f6;
+      --primary-text: #ffffff;
+      --switch-off: #374151;
+      --switch-on: #3b82f6;
+      --switch-knob: #ffffff;
+      --btn-bg: #374151;
+      --btn-bg-hover: #4b5563;
+      --panel-bg: #1f2937;
+      --panel-2-bg: #111827;
+      --modal-bg: #1f2937;
+      --modal-overlay-bg: rgba(0, 0, 0, 0.5);
+      --toast-bg: rgba(31, 41, 55, 0.96);
+      --map-overlay-bg: rgba(15, 23, 42, 0.78);
+      --typhoon-panel-bg: rgba(15, 23, 42, 0.9);
+      --map-canvas-bg: #0b1220;
+      --notice-text: #fde68a;
+      --ob-bg: rgba(15, 23, 42, 0.98);
+      --hero-grad: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
+      --hero-shadow: 0 10px 40px rgba(59, 130, 246, 0.3);
+      --chip-bg: #1f2937;
+      --lg-bg: rgba(255, 255, 255, 0.12);
+      --lg-bg-hover: rgba(255, 255, 255, 0.18);
+      --lg-border: rgba(255, 255, 255, 0.22);
+      --lg-blur: blur(34px) saturate(180%);
+      --lg-shadow: 0 12px 40px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+    }
+
+    /* ---------- 暗夜黑 ---------- */
+    body[data-skin="black"] {
+      color-scheme: dark;
+      --app-bg: linear-gradient(135deg, #000000 0%, #151517 50%, #000000 100%);
+      --app-solid-bg: #000000;
+      --text-1: #f5f5f5;
+      --text-2: #d4d4d4;
+      --text-3: #a3a3a3;
+      --text-4: #8a8a90;
+      --surface: rgba(255, 255, 255, 0.06);
+      --surface-2: rgba(255, 255, 255, 0.04);
+      --surface-hover: rgba(255, 255, 255, 0.12);
+      --border: rgba(255, 255, 255, 0.14);
+      --border-soft: rgba(255, 255, 255, 0.08);
+      --divider: rgba(255, 255, 255, 0.1);
+      --divider-strong: rgba(255, 255, 255, 0.16);
+      --field: rgba(255, 255, 255, 0.07);
+      --field-border: rgba(255, 255, 255, 0.18);
+      --field-option-bg: #141416;
+      --titlebar-bg: rgba(255, 255, 255, 0.03);
+      --titlebar-border: rgba(255, 255, 255, 0.08);
+      --nav-bg: rgba(255, 255, 255, 0.03);
+      --nav-border: rgba(255, 255, 255, 0.08);
+      --nav-item-bg: rgba(255, 255, 255, 0.06);
+      --nav-item-border: rgba(255, 255, 255, 0.12);
+      --nav-item-text: #a3a3a3;
+      --nav-float-bg: rgba(255, 255, 255, 0.1);
+      --nav-float-border: rgba(255, 255, 255, 0.22);
+      --nav-float-shadow: 0 12px 40px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+      --nav-float-active-text: #ffffff;
+      --nav-blob-grad: linear-gradient(135deg, rgba(255, 255, 255, 0.42), rgba(255, 255, 255, 0.16));
+      --nav-blob-border: rgba(255, 255, 255, 0.55);
+      --nav-blob-shadow: 0 8px 26px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+      --accent: #e5e5e5;
+      --accent-text: #f5f5f5;
+      --accent-soft: rgba(255, 255, 255, 0.14);
+      --accent-border: rgba(255, 255, 255, 0.42);
+      --primary: #3f3f46;
+      --primary-hover: #52525b;
+      --primary-text: #ffffff;
+      --switch-off: #3f3f46;
+      --switch-on: #e5e5e5;
+      --switch-knob: #111113;
+      --btn-bg: rgba(255, 255, 255, 0.1);
+      --btn-bg-hover: rgba(255, 255, 255, 0.18);
+      --panel-bg: rgba(255, 255, 255, 0.05);
+      --panel-2-bg: rgba(255, 255, 255, 0.03);
+      --modal-bg: rgba(18, 18, 18, 0.96);
+      --modal-overlay-bg: rgba(0, 0, 0, 0.72);
+      --toast-bg: rgba(20, 20, 20, 0.96);
+      --map-overlay-bg: rgba(0, 0, 0, 0.8);
+      --typhoon-panel-bg: rgba(10, 10, 10, 0.92);
+      --map-canvas-bg: #050505;
+      --notice-text: #fcd34d;
+      --ob-bg: rgba(10, 10, 10, 0.98);
+      --hero-grad: linear-gradient(135deg, #3f3f46 0%, #18181b 100%);
+      --hero-shadow: 0 10px 40px rgba(0, 0, 0, 0.55);
+      --chip-bg: rgba(255, 255, 255, 0.08);
+      --lg-bg: rgba(255, 255, 255, 0.09);
+      --lg-bg-hover: rgba(255, 255, 255, 0.15);
+      --lg-border: rgba(255, 255, 255, 0.2);
+      --lg-blur: blur(34px) saturate(160%);
+      --lg-shadow: 0 12px 40px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+    }
+
+    /* ---------- 极光白 ---------- */
+    body[data-skin="white"] {
+      color-scheme: light;
+      --app-bg: linear-gradient(135deg, #f8fafc 0%, #eef2f8 50%, #e6edf7 100%);
+      --app-solid-bg: #eef2f8;
+      --text-1: #0f172a;
+      --text-2: #334155;
+      --text-3: #64748b;
+      --text-4: #64748b;
+      --surface: rgba(255, 255, 255, 0.62);
+      --surface-2: rgba(255, 255, 255, 0.5);
+      --surface-hover: rgba(255, 255, 255, 0.9);
+      --border: rgba(15, 23, 42, 0.14);
+      --border-soft: rgba(15, 23, 42, 0.1);
+      --divider: rgba(15, 23, 42, 0.12);
+      --divider-strong: rgba(15, 23, 42, 0.18);
+      --field: rgba(255, 255, 255, 0.92);
+      --field-border: rgba(15, 23, 42, 0.16);
+      --field-option-bg: #ffffff;
+      --titlebar-bg: rgba(255, 255, 255, 0.72);
+      --titlebar-border: rgba(15, 23, 42, 0.1);
+      --nav-bg: rgba(255, 255, 255, 0.62);
+      --nav-border: rgba(15, 23, 42, 0.1);
+      --nav-item-bg: rgba(255, 255, 255, 0.55);
+      --nav-item-border: rgba(15, 23, 42, 0.12);
+      --nav-item-text: #64748b;
+      --nav-float-bg: rgba(255, 255, 255, 0.6);
+      --nav-float-border: rgba(255, 255, 255, 0.9);
+      --nav-float-shadow: 0 12px 40px rgba(15, 23, 42, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+      --nav-float-active-text: #ffffff;
+      --nav-blob-grad: linear-gradient(135deg, rgba(59, 130, 246, 0.85), rgba(37, 99, 235, 0.65));
+      --nav-blob-border: rgba(59, 130, 246, 0.65);
+      --nav-blob-shadow: 0 8px 26px rgba(37, 99, 235, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+      --accent: #2563eb;
+      --accent-text: #1d4ed8;
+      --accent-soft: rgba(59, 130, 246, 0.12);
+      --accent-border: rgba(59, 130, 246, 0.45);
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --primary-text: #ffffff;
+      --switch-off: #cbd5e1;
+      --switch-on: #2563eb;
+      --switch-knob: #ffffff;
+      --btn-bg: rgba(255, 255, 255, 0.85);
+      --btn-bg-hover: rgba(226, 232, 240, 0.95);
+      --panel-bg: rgba(255, 255, 255, 0.72);
+      --panel-2-bg: rgba(255, 255, 255, 0.85);
+      --modal-bg: rgba(255, 255, 255, 0.97);
+      --modal-overlay-bg: rgba(15, 23, 42, 0.35);
+      --toast-bg: rgba(255, 255, 255, 0.97);
+      --map-overlay-bg: rgba(255, 255, 255, 0.85);
+      --typhoon-panel-bg: rgba(255, 255, 255, 0.88);
+      --map-canvas-bg: #e6edf7;
+      --notice-text: #92400e;
+      --ob-bg: rgba(255, 255, 255, 0.98);
+      --hero-grad: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
+      --hero-shadow: 0 10px 40px rgba(59, 130, 246, 0.28);
+      --chip-bg: rgba(59, 130, 246, 0.1);
+      --lg-bg: rgba(255, 255, 255, 0.62);
+      --lg-bg-hover: rgba(255, 255, 255, 0.8);
+      --lg-border: rgba(255, 255, 255, 0.88);
+      --lg-blur: blur(34px) saturate(180%);
+      --lg-shadow: 0 12px 40px rgba(15, 23, 42, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+    }
+
+    /* ---------- 标题栏 ---------- */
+    body[data-skin] .titlebar { background: var(--titlebar-bg); border-bottom-color: var(--titlebar-border); }
+    body[data-skin] .app-title { color: var(--text-1); }
+    body[data-skin] .app-version { color: var(--accent-text); background: var(--accent-soft); border-color: var(--accent-border); }
+    body[data-skin] .status { color: var(--text-2); }
+    body[data-skin] .status:hover { background: var(--surface-hover); }
+    body[data-skin] .status-ping { color: var(--text-4); }
+    body[data-skin] .win-btn { color: var(--text-2); }
+    body[data-skin] .win-btn:hover { background: var(--surface-hover); color: var(--text-1); }
+    body[data-skin] .win-btn.win-close:hover { background: #e81123; color: #ffffff; }
+
+    /* ---------- 底栏 ---------- */
+    body[data-skin] .nav-bar { background: var(--nav-bg); border-top-color: var(--nav-border); }
+    body[data-skin] .nav-item { background: var(--nav-item-bg); border-color: var(--nav-item-border); color: var(--nav-item-text); }
+    body[data-skin] .nav-item.active { background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent-text); }
+    body[data-skin].floating-nav .nav-bar { background: var(--nav-float-bg); border-color: var(--nav-float-border); box-shadow: var(--nav-float-shadow); }
+    body[data-skin].floating-nav .nav-blob { background: var(--nav-blob-grad); border-color: var(--nav-blob-border); box-shadow: var(--nav-blob-shadow); }
+    body[data-skin].floating-nav .nav-item { background: transparent; border-color: transparent; color: var(--nav-item-text); }
+    body[data-skin].floating-nav .nav-item.active { background: transparent; border-color: transparent; color: var(--nav-float-active-text); }
+
+    /* ---------- 列表 ---------- */
+    body[data-skin] .list-item { background: var(--surface); border-color: var(--border); }
+    body[data-skin] .list-item:hover { background: var(--surface-hover); }
+    body[data-skin] .list-item-time,
+    body[data-skin] .list-item-intensity-label { color: var(--text-3); }
+    body[data-skin] .list-item-info { color: var(--text-2); }
+    body[data-skin] .empty-state { color: var(--text-3); }
+
+    /* ---------- 皮肤选择器 ---------- */
+    .skin-picker { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; }
+    .skin-option {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 7px;
+      width: 76px;
+      padding: 9px 8px 8px;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      background: var(--surface);
+      color: var(--text-3);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
+    }
+    .skin-option:hover { transform: translateY(-1px); border-color: var(--accent-border); color: var(--text-1); }
+    .skin-option.active { border-color: var(--accent); background: var(--accent-soft); color: var(--text-1); box-shadow: inset 0 0 0 1px var(--accent); }
+    .skin-chip { width: 42px; height: 24px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.28); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35); }
+    .skin-chip-blue { background: linear-gradient(135deg, #1e3a8a, #3b82f6); }
+    .skin-chip-black { background: linear-gradient(135deg, #000000, #3f3f46); border-color: rgba(255, 255, 255, 0.18); }
+    .skin-chip-white { background: linear-gradient(135deg, #ffffff, #cbd5e1); border-color: rgba(15, 23, 42, 0.22); }
+
+    /* ---------- 设置 ---------- */
+    body[data-skin] .settings-menu-title { color: var(--text-1); }
+    body[data-skin] .settings-menu-card { background: var(--surface); border-color: var(--border); color: var(--text-1); }
+    body[data-skin] .settings-menu-card:hover { background: var(--accent-soft); border-color: var(--accent-border); }
+    body[data-skin] .settings-back-button { background: var(--surface); border-color: var(--border); color: var(--text-1); }
+    body[data-skin] .settings-back-button:hover { background: var(--surface-hover); }
+    body[data-skin] .settings-section { background: var(--surface); border-color: var(--border); }
+    body[data-skin] .settings-section-title { color: var(--accent-text); border-bottom-color: var(--divider); }
+    body[data-skin] .settings-row { border-bottom-color: var(--divider); }
+    body[data-skin] .settings-label { color: var(--text-2); }
+    body[data-skin] .settings-value { color: var(--text-1); }
+    body[data-skin] .settings-row.map-sub-toggle > .settings-label,
+    body[data-skin] .settings-row.weather-sub-toggle > .settings-label { color: var(--text-3); }
+    body[data-skin] .settings-input,
+    body[data-skin] .settings-select { background: var(--field); border-color: var(--field-border); color: var(--text-1); }
+    body[data-skin] .settings-input:focus,
+    body[data-skin] .settings-select:focus,
+    body[data-skin] .modal-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+    body[data-skin] .settings-select option { background: var(--field-option-bg); color: var(--text-1); }
+    body[data-skin] .settings-radio-label { color: var(--text-2); }
+    body[data-skin] .settings-switch { background-color: var(--switch-off); }
+    body[data-skin] .settings-switch.active { background-color: var(--switch-on); }
+    body[data-skin] .settings-switch::after { background-color: var(--switch-knob); }
+    body[data-skin] .settings-button { background: var(--primary); border-color: var(--accent-border); color: var(--primary-text); }
+    body[data-skin] .settings-button:hover { background: var(--primary-hover); }
+    body[data-skin] .settings-button.danger { background: rgba(239, 68, 68, 0.8); border-color: rgba(255, 255, 255, 0.3); color: #ffffff; }
+    body[data-skin] .settings-button.danger:hover { background: #ef4444; }
+
+    /* ---------- 推送页 ---------- */
+    body[data-skin] .push-preview { background: var(--field); border-color: var(--border); color: var(--text-2); }
+    body[data-skin] .push-hint { color: var(--text-3); }
+    body[data-skin] .template-variables { color: var(--text-3); }
+    body[data-skin] .template-variables div { background-color: var(--chip-bg); }
+    body[data-skin] .push-var-chip { background: var(--chip-bg); border-color: var(--accent-border); color: var(--accent-text); }
+    body[data-skin] .push-var-chip:hover { background: var(--accent-soft); }
+
+    /* ---------- 详情页 ---------- */
+    body[data-skin] .detail-back-button { background-color: var(--btn-bg); border: 1px solid var(--border); color: var(--text-1); }
+    body[data-skin] .detail-back-button:hover { background-color: var(--btn-bg-hover); }
+    body[data-skin] .detail-header h2 { color: var(--text-1); }
+    body[data-skin] .detail-section { background-color: var(--panel-bg); }
+    body[data-skin] .detail-section h3 { color: var(--text-3); border-bottom-color: var(--divider-strong); }
+    body[data-skin] .detail-item { background-color: var(--panel-2-bg); }
+    body[data-skin] .detail-item-title { color: var(--text-1); }
+    body[data-skin] .detail-item-time { color: var(--text-3); }
+    body[data-skin] .detail-info-item label { color: var(--text-3); }
+    body[data-skin] .detail-info-item value { color: var(--text-1); }
+    body[data-skin] .detail-empty { color: var(--text-3); }
+    body[data-skin] .detail-overview { background: var(--hero-grad); box-shadow: var(--hero-shadow); }
+
+    /* ---------- 弹窗 / 提示 ---------- */
+    body[data-skin] .modal-overlay { background: var(--modal-overlay-bg); }
+    body[data-skin] .modal-content { background: var(--modal-bg); border-color: var(--border); }
+    body[data-skin] .modal-header { background-color: var(--panel-2-bg); border-bottom-color: var(--border-soft); }
+    body[data-skin] .modal-header h3 { color: var(--text-1); }
+    body[data-skin] .modal-close { color: var(--text-3); }
+    body[data-skin] .modal-close:hover { color: var(--text-1); }
+    body[data-skin] .about-item { border-bottom-color: var(--border-soft); }
+    body[data-skin] .about-label { color: var(--text-3); }
+    body[data-skin] .about-value { color: var(--text-1); }
+    body[data-skin] .about-link { color: var(--accent-text); }
+    body[data-skin] .form-row label { color: var(--text-3); }
+    body[data-skin] .modal-input { background-color: var(--field); border-color: var(--field-border); color: var(--text-1); }
+    body[data-skin] .modal-footer { background-color: var(--panel-2-bg); border-top-color: var(--divider-strong); }
+    body[data-skin] .modal-button.cancel { background-color: var(--btn-bg); border: 1px solid var(--border); color: var(--text-1); }
+    body[data-skin] .modal-button.cancel:hover { background-color: var(--btn-bg-hover); }
+    body[data-skin] .modal-button.confirm { background-color: var(--primary); color: var(--primary-text); }
+    body[data-skin] .modal-button.confirm:hover { background-color: var(--primary-hover); }
+    body[data-skin] .app-toast { background: var(--toast-bg); border-color: var(--border); color: var(--text-1); }
+    body[data-skin] .app-toast.error { border-color: rgba(239, 68, 68, 0.7); }
+    body[data-skin] .app-toast.success { border-color: rgba(34, 197, 94, 0.7); }
+    body[data-skin] .ai-summary-content { background-color: var(--panel-2-bg); color: var(--text-2); }
+    body[data-skin] .ai-loading { color: var(--accent-text); }
+    body[data-skin="white"] #app-confirm-text { color: var(--text-2) !important; }
+    body[data-skin="white"] #disclaimer-modal .modal-body { color: var(--text-2) !important; }
+    body[data-skin="white"] #disclaimer-modal .modal-body h4 { color: var(--text-1) !important; }
+    body[data-skin="white"] .list-item:hover { box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12); }
+
+    /* ---------- 地图页 ---------- */
+    body[data-skin] #mainSeismicMap,
+    body[data-skin] .detail-map-card,
+    body[data-skin] .typhoon-detail-map-card { background: var(--map-canvas-bg); }
+    body[data-skin] .leaflet-container { background: var(--map-canvas-bg); }
+    body[data-skin] .detail-map-card,
+    body[data-skin] .typhoon-detail-map-card { border-color: var(--border); }
+    body[data-skin] .map-disabled-placeholder { background: var(--map-canvas-bg); color: var(--text-4); }
+    body[data-skin] .map-legend { background: var(--map-overlay-bg); border-color: var(--border); color: var(--text-2); }
+    body[data-skin] .map-weather-alert { background: var(--map-overlay-bg); border-color: var(--border); }
+    body[data-skin] .map-weather-alert .mwa-more { color: var(--text-2); }
+    body[data-skin] .map-page-notice { background: var(--map-overlay-bg); color: var(--notice-text); }
+    body[data-skin] .map-sidebar { background: var(--surface-2); border-left-color: var(--border-soft); }
+    body[data-skin] .map-sidebar-title { color: var(--text-1); border-bottom-color: var(--border-soft); }
+    body[data-skin] .map-sidebar-toggle,
+    body[data-skin] .map-sidebar-tab { background: var(--surface); border-color: var(--border); color: var(--text-2); }
+    body[data-skin] .map-sidebar-toggle:hover,
+    body[data-skin] .map-sidebar-tab:hover { background: var(--accent-soft); color: var(--text-1); }
+    body[data-skin] .map-sidebar-tab.active { background: var(--accent-soft); border-color: var(--accent-border); color: var(--text-1); }
+    body[data-skin] .map-sidebar-item { background: var(--surface-2); border-color: var(--border-soft); }
+    body[data-skin] .map-sidebar-item:hover { background: var(--accent-soft); }
+    body[data-skin] .map-sidebar-item .msi-title { color: var(--text-1); }
+    body[data-skin] .map-sidebar-item .msi-meta { color: var(--text-4); }
+    body[data-skin] .map-typhoon-panel { background: var(--typhoon-panel-bg); border-color: var(--border); }
+    body[data-skin] .mtp-header { border-bottom-color: var(--border-soft); }
+    body[data-skin] .mtp-header .mtp-title { color: var(--text-1); }
+    body[data-skin] .mtp-section-title { color: var(--text-4); }
+    body[data-skin] .mtp-year-select { background: var(--surface); border-color: var(--border); color: var(--text-1); }
+    body[data-skin] .mtp-item { background: var(--surface-2); border-color: var(--border-soft); }
+    body[data-skin] .mtp-item:hover { background: var(--accent-soft); }
+    body[data-skin] .mtp-item .mtp-name { color: var(--text-1); }
+    body[data-skin] .mtp-item .mtp-meta,
+    body[data-skin] .mtp-empty,
+    body[data-skin] .mtp-foot { color: var(--text-4); }
+    body[data-skin] .mtp-item .mtp-speed { color: var(--text-2); }
+    body[data-skin] .mtp-close { background: var(--surface); color: var(--text-2); }
+    body[data-skin] .mtp-close:hover { background: rgba(239, 68, 68, 0.65); color: #ffffff; }
+    body[data-skin] .mtp-detail-btn { background: var(--surface); border-color: var(--border); color: var(--text-2); }
+    body[data-skin] .mtp-detail-btn:hover { background: var(--accent-soft); color: var(--text-1); }
+    body[data-skin] .detail-map-label,
+    body[data-skin] .typhoon-map-label { background: var(--map-overlay-bg); border-color: var(--border); color: var(--text-2); }
+
+    /* ---------- 台风详情 ---------- */
+    body[data-skin] .typhoon-detail-summary { background: var(--surface-2); border-color: var(--border-soft); }
+    body[data-skin] .typhoon-detail-name { color: var(--text-1); }
+    body[data-skin] .typhoon-detail-enname { color: var(--text-4); }
+    body[data-skin] .typhoon-detail-meta { color: var(--text-2); }
+    body[data-skin] .typhoon-badge.ghost { background: var(--surface); border-color: var(--border); color: var(--text-2); }
+    body[data-skin] .typhoon-detail-section { background: var(--surface-2); border-color: var(--border-soft); }
+    body[data-skin] .typhoon-detail-section h3 { color: var(--text-2); }
+    body[data-skin] .typhoon-timeline-time { color: var(--text-2); }
+    body[data-skin] .typhoon-timeline-desc { color: var(--text-4); }
+    body[data-skin] .typhoon-timeline-dot { border-color: var(--app-solid-bg); }
+
+    /* ---------- 天气详情 ---------- */
+    body[data-skin] .weather-card { background: var(--surface-2); border-color: var(--border-soft); }
+    body[data-skin] .weather-card .wc-label { color: var(--text-4); }
+    body[data-skin] .weather-card .wc-value { color: var(--text-1); }
+    body[data-skin] .weather-card .wc-extra { color: var(--text-2); }
+    body[data-skin] .weather-section { background: var(--surface-2); border-color: var(--border-soft); }
+    body[data-skin] .weather-section h3 { color: var(--text-2); }
+    body[data-skin] .weather-alert-card { background: var(--surface-2); border-color: var(--border); }
+    body[data-skin] .weather-alert-card .wac-title { color: var(--text-1); }
+    body[data-skin] .weather-alert-card .wac-meta { color: var(--text-4); }
+    body[data-skin] .weather-alert-card .wac-text { color: var(--text-2); }
+    body[data-skin] .weather-rain-item { background: var(--surface-2); border-color: var(--border-soft); }
+    body[data-skin] .weather-rain-item .wri-time,
+    body[data-skin] .weather-rain-item .wri-mm,
+    body[data-skin] .weather-empty-hint { color: var(--text-4); }
+    body[data-skin] .weather-rain-item .wri-prob { color: var(--accent-text); }
+    body[data-skin] .wcm-result,
+    body[data-skin] .wcm-item { background: var(--surface-2); border-color: var(--border); color: var(--text-2); }
+    body[data-skin] .wcm-result:hover { background: var(--accent-soft); }
+    body[data-skin] .wcm-result .wcm-result-sub,
+    body[data-skin] .wcm-item .wcm-item-sub,
+    body[data-skin] .wcm-empty,
+    body[data-skin] .map-hint-text { color: var(--text-4); }
+
+    /* ---------- 首次引导 ---------- */
+    body[data-skin] .ob-tip { background: var(--ob-bg); color: var(--text-2); border-color: var(--accent-border); }
+    body[data-skin] .ob-tip-step { color: var(--accent-text); }
+    body[data-skin] .ob-tip-title { color: var(--text-1); }
+    body[data-skin] .ob-tip-body { color: var(--text-2); }
+    body[data-skin] .ob-btn { background: var(--surface); border-color: var(--border); color: var(--text-2); }
+    body[data-skin] .ob-btn:hover { background: var(--surface-hover); }
+    body[data-skin] .ob-btn.primary { background: var(--primary); border-color: var(--primary); color: var(--primary-text); }
+    body[data-skin] .ob-btn.primary:hover { background: var(--primary-hover); }
+
+    /* ---------- 极光白：更新弹窗适配 ---------- */
+    body[data-skin="white"] .update-modal {
+      background: rgba(255, 255, 255, 0.9);
+      border-color: rgba(255, 255, 255, 0.9);
+      color: #475569;
+      box-shadow: 0 24px 70px rgba(15, 23, 42, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+    }
+    body[data-skin="white"] .update-modal-title,
+    body[data-skin="white"] .update-section-title,
+    body[data-skin="white"] .update-modal-body h1,
+    body[data-skin="white"] .update-modal-body h2,
+    body[data-skin="white"] .update-modal-body h3,
+    body[data-skin="white"] .update-modal-body h4,
+    body[data-skin="white"] .update-modal-body h5,
+    body[data-skin="white"] .update-modal-body h6,
+    body[data-skin="white"] .update-modal-body strong { color: #0f172a; }
+    body[data-skin="white"] .update-modal-meta { color: #64748b; }
+    body[data-skin="white"] .update-modal-body { color: #334155; }
+    body[data-skin="white"] .update-modal-body code { background: rgba(15, 23, 42, 0.06); }
+    body[data-skin="white"] .update-modal-body pre { background: rgba(15, 23, 42, 0.05); border-color: rgba(15, 23, 42, 0.12); }
+    body[data-skin="white"] .update-modal-body blockquote { color: #334155; }
+    body[data-skin="white"] .update-modal-body th { background: rgba(15, 23, 42, 0.05); color: #0f172a; }
+    body[data-skin="white"] .update-modal-body th,
+    body[data-skin="white"] .update-modal-body td { border-color: rgba(15, 23, 42, 0.15); }
+    body[data-skin="white"] .update-modal-body a { color: #1d4ed8; }
+    body[data-skin="white"] .update-modal-actions { border-top-color: rgba(15, 23, 42, 0.12); }
+    body[data-skin="white"] .update-btn { background: rgba(255, 255, 255, 0.72); border-color: rgba(15, 23, 42, 0.14); color: #0f172a; }
+    body[data-skin="white"] .update-btn:hover { background: rgba(226, 232, 240, 0.95); }
+    body[data-skin="white"] .update-modal-version { color: #1e3a8a; }
+
+    /* ==========================================================
+       液态玻璃 UI（Beta）
+       开启后，所有界面材质与悬浮底栏保持一致
+       ========================================================== */
+    body.liquid-glass .titlebar,
+    body.liquid-glass .nav-bar,
+    body.liquid-glass .list-item,
+    body.liquid-glass .settings-menu-card,
+    body.liquid-glass .settings-section,
+    body.liquid-glass .settings-back-button,
+    body.liquid-glass .settings-input,
+    body.liquid-glass .settings-select,
+    body.liquid-glass .push-preview,
+    body.liquid-glass .push-var-chip,
+    body.liquid-glass .template-variables div,
+    body.liquid-glass .modal-content,
+    body.liquid-glass .modal-header,
+    body.liquid-glass .modal-footer,
+    body.liquid-glass .modal-input,
+    body.liquid-glass .detail-section,
+    body.liquid-glass .detail-item,
+    body.liquid-glass .map-sidebar,
+    body.liquid-glass .map-legend,
+    body.liquid-glass .map-weather-alert,
+    body.liquid-glass .map-page-notice,
+    body.liquid-glass .map-typhoon-panel,
+    body.liquid-glass .map-sidebar-item,
+    body.liquid-glass .mtp-item,
+    body.liquid-glass .mtp-year-select,
+    body.liquid-glass .mtp-detail-btn,
+    body.liquid-glass .typhoon-detail-summary,
+    body.liquid-glass .typhoon-detail-section,
+    body.liquid-glass .typhoon-map-label,
+    body.liquid-glass .detail-map-label,
+    body.liquid-glass .weather-card,
+    body.liquid-glass .weather-section,
+    body.liquid-glass .weather-alert-card,
+    body.liquid-glass .weather-rain-item,
+    body.liquid-glass .wcm-result,
+    body.liquid-glass .wcm-item,
+    body.liquid-glass .ob-tip,
+    body.liquid-glass .app-toast {
+      background: var(--lg-bg);
+      backdrop-filter: var(--lg-blur);
+      -webkit-backdrop-filter: var(--lg-blur);
+      border-color: var(--lg-border);
+    }
+    /* 面板级元素才附带底栏的高光与投影，小型控件保持轻盈 */
+    body.liquid-glass .nav-bar,
+    body.liquid-glass .list-item,
+    body.liquid-glass .settings-menu-card,
+    body.liquid-glass .settings-section,
+    body.liquid-glass .modal-content,
+    body.liquid-glass .detail-section,
+    body.liquid-glass .detail-item,
+    body.liquid-glass .map-sidebar,
+    body.liquid-glass .map-legend,
+    body.liquid-glass .map-weather-alert,
+    body.liquid-glass .map-page-notice,
+    body.liquid-glass .map-typhoon-panel,
+    body.liquid-glass .map-sidebar-item,
+    body.liquid-glass .mtp-item,
+    body.liquid-glass .typhoon-detail-summary,
+    body.liquid-glass .typhoon-detail-section,
+    body.liquid-glass .weather-card,
+    body.liquid-glass .weather-section,
+    body.liquid-glass .weather-alert-card,
+    body.liquid-glass .weather-rain-item,
+    body.liquid-glass .wcm-result,
+    body.liquid-glass .wcm-item,
+    body.liquid-glass .ob-tip,
+    body.liquid-glass .app-toast {
+      box-shadow: var(--lg-shadow);
+    }
+    body.liquid-glass .list-item:hover,
+    body.liquid-glass .settings-menu-card:hover,
+    body.liquid-glass .map-sidebar-item:hover,
+    body.liquid-glass .mtp-item:hover,
+    body.liquid-glass .wcm-result:hover {
+      background: var(--lg-bg-hover);
+    }
   </style>
 </head>
-<body>
+<body data-skin="blue">
   <div class="titlebar" id="titlebar">
     <div class="titlebar-left">
       <div class="win-controls mac-controls" id="macControls">
@@ -2206,6 +3127,7 @@
               <span data-i18n="map.legend.windCircle">7/10/12 级风圈</span>
             </div>
           </div>
+          <div class="map-weather-alert" id="mapWeatherAlert"></div>
           <div class="map-page-notice" id="mapPageNoticeBar" style="display:none;" data-i18n="map.disclaimer.text">地图数据源来自各服务提供商，部分海外地图可能对中国主权领土存在错误标注，相关内容不代表开发者立场。</div>
           <div class="map-typhoon-panel" id="mapTyphoonPanel">
             <div class="mtp-header">
@@ -2335,6 +3257,30 @@
         <div class="typhoon-detail-section">
           <h3 data-i18n="map.typhoon.timelineTitle">台风发展移动过程</h3>
           <div class="typhoon-timeline" id="typhoonTimeline"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="page" id="page-weather-detail">
+      <div class="weather-detail-container">
+        <div class="detail-header">
+          <button class="detail-back-button" onclick="goBack()" data-i18n="weather.back">← 返回</button>
+          <h2 data-i18n="weather.detailTitle">天气详情</h2>
+        </div>
+        <div class="weather-hero" id="weatherHero">
+          <div class="weather-hero-bg" id="weatherHeroBg"></div>
+          <div class="weather-hero-content">
+            <div class="weather-temp" id="weatherTemp">--</div>
+            <div class="weather-city" id="weatherCity"></div>
+            <div class="weather-coord" id="weatherCoord"></div>
+            <div class="weather-cond" id="weatherCond"></div>
+          </div>
+        </div>
+        <div class="weather-alert-list" id="weatherAlertList"></div>
+        <div class="weather-cards" id="weatherCards"></div>
+        <div class="weather-section" id="weatherRainSection" style="display:none;">
+          <h3 data-i18n="weather.rainTitle">降雨预报</h3>
+          <div class="weather-rain-list" id="weatherRainList"></div>
         </div>
       </div>
     </div>
@@ -2550,6 +3496,79 @@
           </div>
         </div>
 
+        <div class="settings-section" data-settings-group="map">
+          <div class="settings-section-title" data-i18n="settings.weatherSection">天气信息</div>
+          <div class="settings-row">
+            <span class="settings-label" data-i18n="settings.weatherEnabled">地图显示天气信息</span>
+            <div class="settings-switch" id="weatherEnabled" onclick="toggleSwitch('weatherEnabled')"></div>
+          </div>
+          <div class="settings-row weather-sub-toggle" id="weatherAlertRow">
+            <span class="settings-label" data-i18n="settings.weatherAlertEnabled">天气预警信息</span>
+            <div class="settings-switch" id="weatherAlertEnabled" onclick="toggleSwitch('weatherAlertEnabled')"></div>
+          </div>
+          <div class="settings-row weather-sub-toggle" id="weatherTempRow">
+            <span class="settings-label" data-i18n="settings.weatherTempEnabled">气温</span>
+            <div class="settings-switch" id="weatherTempEnabled" onclick="toggleSwitch('weatherTempEnabled')"></div>
+          </div>
+          <div class="settings-row weather-sub-toggle" id="weatherConditionRow">
+            <span class="settings-label" data-i18n="settings.weatherConditionEnabled">天气</span>
+            <div class="settings-switch" id="weatherConditionEnabled" onclick="toggleSwitch('weatherConditionEnabled')"></div>
+          </div>
+          <div class="settings-row weather-sub-toggle" id="weatherRainRow">
+            <span class="settings-label" data-i18n="settings.weatherRainEnabled">降雨预报</span>
+            <div class="settings-switch" id="weatherRainEnabled" onclick="toggleSwitch('weatherRainEnabled')"></div>
+          </div>
+          <div class="settings-row">
+            <span class="settings-label" data-i18n="settings.weatherSource">天气数据源</span>
+            <select class="settings-select" id="weatherSource">
+              <option value="open-meteo" data-i18n="settings.weatherSource.openmeteo">Open-Meteo（默认，无需密钥）</option>
+              <option value="qweather" data-i18n="settings.weatherSource.qweather">和风天气（需配置 JWT）</option>
+            </select>
+          </div>
+          <div class="settings-row weather-field-row">
+            <span class="settings-label" data-i18n="settings.qweather.host">和风天气 API Host</span>
+            <input type="text" class="settings-input" id="qweatherApiHost" placeholder="例如 abc123.qweatherapi.com" autocomplete="off">
+          </div>
+          <div class="settings-row weather-field-row">
+            <span class="settings-label" data-i18n="settings.qweather.keyId">凭据 ID（kid）</span>
+            <input type="text" class="settings-input" id="qweatherKeyId" placeholder="控制台-项目管理 凭据 ID" autocomplete="off">
+          </div>
+          <div class="settings-row weather-field-row">
+            <span class="settings-label" data-i18n="settings.qweather.developerId">开发者 ID（iss）</span>
+            <input type="text" class="settings-input" id="qweatherDeveloperId" placeholder="控制台-设置 开发者 ID（Q 开头）" autocomplete="off">
+          </div>
+          <div class="settings-row weather-field-row">
+            <span class="settings-label" data-i18n="settings.qweather.projectId">项目 ID（sub）</span>
+            <input type="text" class="settings-input" id="qweatherProjectId" placeholder="控制台-项目管理 项目 ID" autocomplete="off">
+          </div>
+          <div class="settings-row weather-field-row">
+            <span class="settings-label" data-i18n="settings.qweather.privateKey">Ed25519 私钥（PEM）</span>
+            <textarea class="settings-input weather-pem-input" id="qweatherPrivateKey" placeholder="-----BEGIN PRIVATE KEY-----" autocomplete="off"></textarea>
+          </div>
+          <div class="settings-row weather-field-row">
+            <span class="settings-label" data-i18n="settings.qweather.hint">配置说明</span>
+            <div class="map-hint-text" data-i18n="settings.qweather.hint.text">天气预警使用和风天气实时预警接口。请先在控制台生成 Ed25519 密钥对，将公钥添加到项目凭据，再在本机填入 API Host、凭据 ID、开发者 ID、项目 ID 与私钥。私钥仅保存在本机设置文件中，不会上传。</div>
+          </div>
+          <div class="settings-row">
+            <span class="settings-label" data-i18n="settings.qweather.test">验证预警接口</span>
+            <div style="display:flex; align-items:center; gap:10px;">
+              <span id="qweatherTestStatus" style="font-size:12px; color:#94a3b8;"></span>
+              <button class="settings-button" onclick="testQweatherAlerts()" data-i18n="settings.qweather.test.btn">测试</button>
+            </div>
+          </div>
+          <div class="settings-row weather-field-row">
+            <span class="settings-label" data-i18n="settings.followedCities">关注的城市</span>
+            <div class="weather-city-manager">
+              <div class="wcm-search">
+                <input type="text" class="settings-input" id="weatherCityQuery" data-i18n-placeholder="settings.followedCities.placeholder" placeholder="输入城市名，如 北京 / 上海">
+                <button class="settings-button" onclick="searchWeatherCity()" data-i18n="settings.followedCities.search">搜索</button>
+              </div>
+              <div class="wcm-results" id="weatherCityResults"></div>
+              <div class="wcm-list" id="weatherCityList"></div>
+            </div>
+          </div>
+        </div>
+
         <div class="settings-section" data-settings-group="appearance">
           <div class="settings-section-title" data-i18n="settings.appearance">界面外观</div>
           <div class="settings-row">
@@ -2562,6 +3581,27 @@
           <div class="settings-row">
             <span class="settings-label" data-i18n="settings.floatingNav">悬浮液态玻璃底栏</span>
             <div class="settings-switch" id="floatingNav" onclick="toggleSwitch('floatingNav')"></div>
+          </div>
+          <div class="settings-row">
+            <span class="settings-label" data-i18n="settings.liquidGlass">液态玻璃 UI（Beta）</span>
+            <div class="settings-switch" id="liquidGlass" onclick="toggleSwitch('liquidGlass')"></div>
+          </div>
+          <div class="settings-row">
+            <span class="settings-label" data-i18n="settings.skin">皮肤</span>
+            <div class="skin-picker">
+              <button type="button" class="skin-option" data-skin-option="blue" onclick="selectSkin('blue')">
+                <span class="skin-chip skin-chip-blue"></span>
+                <span data-i18n="settings.skin.blue">经典蓝</span>
+              </button>
+              <button type="button" class="skin-option" data-skin-option="black" onclick="selectSkin('black')">
+                <span class="skin-chip skin-chip-black"></span>
+                <span data-i18n="settings.skin.black">暗夜黑</span>
+              </button>
+              <button type="button" class="skin-option" data-skin-option="white" onclick="selectSkin('white')">
+                <span class="skin-chip skin-chip-white"></span>
+                <span data-i18n="settings.skin.white">极光白</span>
+              </button>
+            </div>
           </div>
         </div>
 

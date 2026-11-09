@@ -17,5 +17,8 @@ test-data/
 # 临时草稿
 新建 文本文档.txt
 
+# IDE 生成的分享包缓存（非源码）
+.trae-html-share-packages/
+
 # 受版权保护的字体文件（仅本地编译使用，禁止入库）
 Fonts/
